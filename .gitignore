@@ -1,0 +1,10 @@
+# Rojo / tool binaries (re-download with tools/get-rojo.sh)
+tools/rojo
+tools/rojo.zip
+
+# Build leftovers
+*.rbxlx.lock
+*.rbxl.lock
+.DS_Store
+tools/luau/
+tools/luau.zip

@@ -1,0 +1,59 @@
+{
+  "name": "PixelFactoryTycoon",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "PixelFactoryTycoon": {
+        "$path": "src/ReplicatedStorage/PixelFactoryTycoon"
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "PixelFactoryTycoon": {
+        "$path": "src/ServerScriptService"
+      }
+    },
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "PixelFactoryTycoon": {
+        "$path": "src/ServerStorage"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "PixelFactoryTycoon": {
+          "$path": "src/StarterPlayer/StarterPlayerScripts"
+        }
+      }
+    },
+    "StarterGui": {
+      "$className": "StarterGui",
+      "PixelFactoryTycoon": {
+        "$path": "src/StarterGui"
+      }
+    },
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "Gravity": 196.2,
+        "FilteringEnabled": true
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Technology": "Future",
+        "Ambient": [0.352941, 0.360784, 0.407843],
+        "OutdoorAmbient": [0.501961, 0.541176, 0.596078],
+        "Brightness": 2.2,
+        "ClockTime": 14.5,
+        "GlobalShadows": true,
+        "EnvironmentDiffuseScale": 0.35,
+        "EnvironmentSpecularScale": 0.5
+      }
+    }
+  }
+}
