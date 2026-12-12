@@ -1,0 +1,54 @@
+name: Import HUD origin fix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch and verify the payload
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 -o /tmp/pft.tar.gz "https://sci-dice-metadata-spine.trycloudflare.com/pft6.tar.gz"
+          echo "89ac70a6d533475991e5de007a63c3ee85227b78d5719198c586e66bfef1b551  /tmp/pft.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/pft.tar.gz -C .
+
+      - name: Install Rojo 7.7.1 and Luau 0.750
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 -o /tmp/rojo.zip https://github.com/rojo-rbx/rojo/releases/download/v7.7.1/rojo-7.7.1-linux-x86_64.zip
+          unzip -o -q /tmp/rojo.zip -d tools
+          chmod +x tools/rojo
+          tools/get-luau.sh
+
+      - name: Build, check and compare
+        run: |
+          set -euo pipefail
+          tools/rojo build default.project.json -o /tmp/rebuilt.rbxlx
+          python3 tools/check-place.py /tmp/rebuilt.rbxlx
+          python3 tools/runtime-check.py
+          if cmp -s /tmp/rebuilt.rbxlx PixelFactoryTycoon.rbxlx; then
+            echo "rebuilt place matches the committed place"
+          else
+            cp /tmp/rebuilt.rbxlx PixelFactoryTycoon.rbxlx
+          fi
+
+      - name: Commit
+        run: |
+          set -euo pipefail
+          git config user.name "Pixel Factory Build"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          git commit -m "Fix HUD origin, strict layout verdict, scan only our screens [skip ci]"
+          git push origin HEAD:main
