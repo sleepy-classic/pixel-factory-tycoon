@@ -83,12 +83,29 @@ local TAB_ORDER = {
 	{ id = "settings", label = "SETTINGS" },
 }
 
+-- Track the last input type through the real API: GetLastInputType() returns
+-- the current value and LastInputTypeChanged fires when it changes.
+local lastInputType = Enum.UserInputType.MouseMovement
+pcall(function()
+	lastInputType = UserInputService:GetLastInputType()
+	UserInputService.LastInputTypeChanged:Connect(function(inputType)
+		lastInputType = inputType
+	end)
+end)
+
 local function isGamepad(): boolean
-	local last = UserInputService.LastInputType
-	return last == Enum.UserInputType.Gamepad1
-		or last == Enum.UserInputType.Gamepad2
-		or last == Enum.UserInputType.Gamepad3
-		or last == Enum.UserInputType.Gamepad4
+	return lastInputType == Enum.UserInputType.Gamepad1
+		or lastInputType == Enum.UserInputType.Gamepad2
+		or lastInputType == Enum.UserInputType.Gamepad3
+		or lastInputType == Enum.UserInputType.Gamepad4
+end
+
+-- One broken property must never stop the rest of the HUD from drawing.
+local function safePart(name: string, fn: () -> ())
+	local ok, err = pcall(fn)
+	if not ok then
+		warn("HUD part failed: " .. name .. ": " .. tostring(err))
+	end
 end
 
 local function setButton(button: TextButton, text: string, color: Color3, textColor: Color3)
@@ -276,7 +293,7 @@ end
 
 Hud.hideModal = hideModal
 
-function Hud.showModal(opts: any)
+local function showModalUnsafe(opts: any)
 	if not modalLayer then
 		return
 	end
@@ -364,17 +381,25 @@ function Hud.showModal(opts: any)
 	end
 end
 
+function Hud.showModal(opts: any)
+	safePart("modal", function()
+		showModalUnsafe(opts)
+	end)
+end
+
 function Hud.showOffline(info: any)
 	local coins = info.coins or 0
-	Hud.showModal({
-		title = "WELCOME BACK",
-		text = "Your factory ran for " .. Util.formatClock(info.seconds or 0) .. ".\nYou earned " .. Util.formatNumber(coins) .. " coins.",
-		confirmText = "COLLECT",
-		hideCancel = true,
-		onConfirm = function()
-			Hud.toast("OFFLINE EARNINGS", "+" .. Util.formatNumber(coins) .. " coins", "gold")
-		end,
-	})
+	safePart("offline modal", function()
+		Hud.showModal({
+			title = "WELCOME BACK",
+			text = "Your factory ran for " .. Util.formatClock(info.seconds or 0) .. ".\nYou earned " .. Util.formatNumber(coins) .. " coins.",
+			confirmText = "COLLECT",
+			hideCancel = true,
+			onConfirm = function()
+				Hud.toast("OFFLINE EARNINGS", "+" .. Util.formatNumber(coins) .. " coins", "gold")
+			end,
+		})
+	end)
 end
 
 -- ---------------------------------------------------------------------------
@@ -422,7 +447,13 @@ function Hud.openPanel(name: string)
 	currentPanel = name
 	panelTitle.Text = PANEL_TITLES[name] or string.upper(name)
 	Theme.clear(panelBody)
-	panelRefresh = builder(panelBody)
+	local built, refresh = pcall(builder, panelBody)
+	if built then
+		panelRefresh = refresh
+	else
+		warn("HUD part failed: panel " .. tostring(name) .. ": " .. tostring(refresh))
+		panelRefresh = nil
+	end
 	panel.Visible = true
 	panelBody.CanvasPosition = Vector2.new(0, 0)
 	Hud.highlightTab(buildPanel[name] and name or nil)
@@ -2151,12 +2182,12 @@ function Hud.init(appRef: any)
 	flyLayer.ZIndex = 30
 	flyLayer.Parent = root
 
-	buildToasts()
-	buildTopBar()
-	buildBottomBar()
-	buildPanelShell()
-	buildBuildBar()
-	buildModal()
+	safePart("toasts", buildToasts)
+	safePart("top bar", buildTopBar)
+	safePart("bottom bar", buildBottomBar)
+	safePart("panel shell", buildPanelShell)
+	safePart("build bar", buildBuildBar)
+	safePart("modal", buildModal)
 
 	RunService.RenderStepped:Connect(function(delta)
 		local target = (app.state and app.state.coins) or 0

@@ -358,7 +358,10 @@ python3 tools/runtime-check.py
 
 `check-place.py` fails if the file is under 100 KB, a service is missing, any
 script has an empty `Source`, placeholder text exists, the lighting settings or
-effects are missing, or StreamingEnabled is off.
+effects are missing, or StreamingEnabled is off. It also scans every script for
+removed or legacy API members (`UserInputService.LastInputType`, `TouchTapIn`,
+`TouchTapOut`, `MouseEnter`, `SelectionImageObject`, `:FindFirstChild` on a
+service) and fails the build when one appears.
 
 `runtime-check.py` runs the real model and world builders in the Luau
 interpreter with small Roblox stubs. It fails if a machine model reaches 40

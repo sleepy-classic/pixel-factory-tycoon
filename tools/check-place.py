@@ -12,6 +12,7 @@ Exit code 0 only when every check passes.
 """
 
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -159,6 +160,36 @@ def main() -> int:
         if "PLACEHOLDER" in text.upper():
             print(f"FAIL: placeholder text found in {name}")
             ok = False
+
+    # Members that do not exist (or are not signals) on their class. These
+    # compile fine and only fail at runtime in a live server, which is exactly
+    # the class of bug that costs a publish.
+    legacy = [
+        ("UserInputService.LastInputType (use GetLastInputType())", re.compile(r"\bLastInputType\b(?!Changed)")),
+        ("TouchTapIn (use TouchTapInWorld)", re.compile(r"\bTouchTapIn\b(?!World)")),
+        ("TouchTapOut", re.compile(r"\bTouchTapOut\b")),
+        ("MouseEnter", re.compile(r"\bMouseEnter\b")),
+        ("SelectionImageObject", re.compile(r"\bSelectionImageObject\b")),
+        (
+            "FindFirstChild on a service",
+            re.compile(
+                r"\b(?:UserInputService|MarketplaceService|GuiService|Players|RunService|TweenService|CollectionService):FindFirstChild"
+            ),
+        ),
+    ]
+    hits = []
+    for cls, name, text in scripts:
+        for line_no, line in enumerate(text.splitlines(), 1):
+            for label, pattern in legacy:
+                if pattern.search(line):
+                    hits.append(f"{name}:{line_no}: {label}")
+    if hits:
+        print("FAIL: removed or legacy API members found:")
+        for hit in hits:
+            print("  -", hit)
+        ok = False
+    else:
+        print("legacy API scan: OK (no removed members, no service FindFirstChild)")
 
     print("RESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
