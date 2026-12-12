@@ -78,6 +78,12 @@ local function recyclePart(part: any)
 	end
 end
 
+-- A machine glows and animates while it works. The timestamp is cheap and
+-- allowed the client to switch the light off again on its own.
+local function markRunning(machine: any, seconds: number?)
+	machine.runUntil = os.clock() + (seconds or 1.1)
+end
+
 local function machineMultiplier(machine: any): number
 	local def = machine.def
 	local base = def.multiplier or 2
@@ -131,6 +137,7 @@ local function applyMachine(plot: any, part: any, machine: any)
 	if kind == "conveyor" then
 		part.dx, part.dz = dirVector(machine.dir)
 		part.speed = conveyorSpeed(plot, machine)
+		markRunning(machine, 0.8)
 		return
 	end
 
@@ -141,12 +148,14 @@ local function applyMachine(plot: any, part: any, machine: any)
 		part.applied[machine.id] = true
 		part.value = part.value * machineMultiplier(machine)
 		part.color = colorIndexFor(part.value)
+		markRunning(machine, 0.9)
 		return
 	end
 
 	if kind == "seller" then
 		local multiplier = 1 + 0.08 * ((machine.level or 1) - 1)
 		sellPart(plot, part, machine, multiplier)
+		markRunning(machine, 0.9)
 		recyclePart(part)
 		return
 	end
@@ -160,6 +169,7 @@ local function applyMachine(plot: any, part: any, machine: any)
 			table.insert(machine.queue, { value = part.value, multiplier = multiplier })
 			-- a little sparkle at the silo so the player sees parts being stored
 			pushSaleFx(plot, Vector3.new(part.x, part.y, part.z), 0)
+			markRunning(machine, 1.1)
 			recyclePart(part)
 		end
 		return
@@ -211,6 +221,7 @@ local function spawnPart(plot: any, machine: any, dt: number)
 		plot.partCount = (plot.partCount or 0) + 1
 		PartService.globalCount += 1
 		table.insert(plot.parts, part)
+		markRunning(machine, 1.2)
 	end
 end
 
@@ -379,9 +390,25 @@ local function buildSnapshot(): { number }
 	return data
 end
 
+local function syncMachineLights()
+	local now = os.clock()
+	for _, plot in pairs(PartService.activePlots) do
+		for _, machine in ipairs(plot.machineList) do
+			local running = (machine.runUntil or 0) > now
+			if machine.running ~= running then
+				machine.running = running
+				if machine.model and machine.model.Parent then
+					machine.model:SetAttribute("Running", running)
+				end
+			end
+		end
+	end
+end
+
 local function flushNetwork()
 	local partsRemote = Remotes.get("PartsSync")
 	partsRemote:FireAllClients(buildSnapshot())
+	syncMachineLights()
 
 	local fxRemote = Remotes.get("FxEvent")
 	for userId, queue in pairs(PartService.saleQueues) do

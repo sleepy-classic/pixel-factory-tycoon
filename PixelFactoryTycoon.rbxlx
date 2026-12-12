@@ -7,32 +7,102 @@
         <G>0.360784</G>
         <B>0.407843</B>
       </Color3>
-      <float name="Brightness">2.2</float>
-      <float name="ClockTime">14.5</float>
+      <float name="Brightness">2</float>
+      <float name="ClockTime">14</float>
       <float name="EnvironmentDiffuseScale">0.35</float>
       <float name="EnvironmentSpecularScale">0.5</float>
+      <float name="ExposureCompensation">0.15</float>
       <bool name="GlobalShadows">true</bool>
       <Color3 name="OutdoorAmbient">
         <R>0.501961</R>
         <G>0.541176</G>
         <B>0.596078</B>
       </Color3>
+      <float name="ShadowSoftness">0.35</float>
       <token name="Technology">4</token>
     </Properties>
+    <Item class="Atmosphere" referent="1">
+      <Properties>
+        <string name="Name">Atmosphere</string>
+        <Color3 name="Color">
+          <R>0.780392</R>
+          <G>0.823529</G>
+          <B>0.878431</B>
+        </Color3>
+        <Color3 name="Decay">
+          <R>0.415686</R>
+          <G>0.439216</G>
+          <B>0.490196</B>
+        </Color3>
+        <float name="Density">0.3</float>
+        <float name="Glare">0.12</float>
+        <float name="Haze">1.2</float>
+        <float name="Offset">0.2</float>
+      </Properties>
+    </Item>
+    <Item class="BloomEffect" referent="2">
+      <Properties>
+        <string name="Name">Bloom</string>
+        <bool name="Enabled">true</bool>
+        <float name="Intensity">0.5</float>
+        <float name="Size">20</float>
+        <float name="Threshold">1.1</float>
+      </Properties>
+    </Item>
+    <Item class="ColorCorrectionEffect" referent="3">
+      <Properties>
+        <string name="Name">ColorCorrection</string>
+        <float name="Brightness">0.01</float>
+        <float name="Contrast">0.05</float>
+        <bool name="Enabled">true</bool>
+        <float name="Saturation">0.08</float>
+        <Color3 name="TintColor">
+          <R>1</R>
+          <G>0.980392</G>
+          <B>0.941176</B>
+        </Color3>
+      </Properties>
+    </Item>
+    <Item class="Sky" referent="4">
+      <Properties>
+        <string name="Name">Sky</string>
+        <float name="MoonAngularSize">11</float>
+        <Content name="SkyboxBackContent">
+          <uri>rbxasset://textures/sky/sky512_bk.tex</uri>
+        </Content>
+        <Content name="SkyboxDownContent">
+          <uri>rbxasset://textures/sky/sky512_dn.tex</uri>
+        </Content>
+        <Content name="SkyboxFrontContent">
+          <uri>rbxasset://textures/sky/sky512_ft.tex</uri>
+        </Content>
+        <Content name="SkyboxLeftContent">
+          <uri>rbxasset://textures/sky/sky512_lf.tex</uri>
+        </Content>
+        <Content name="SkyboxRightContent">
+          <uri>rbxasset://textures/sky/sky512_rt.tex</uri>
+        </Content>
+        <Content name="SkyboxUpContent">
+          <uri>rbxasset://textures/sky/sky512_up.tex</uri>
+        </Content>
+        <int name="StarCount">3000</int>
+        <float name="SunAngularSize">21</float>
+      </Properties>
+    </Item>
   </Item>
-  <Item class="ReplicatedStorage" referent="1">
+  <Item class="ReplicatedStorage" referent="5">
     <Properties>
       <string name="Name">ReplicatedStorage</string>
     </Properties>
-    <Item class="Folder" referent="2">
+    <Item class="Folder" referent="6">
       <Properties>
         <string name="Name">PixelFactoryTycoon</string>
       </Properties>
-      <Item class="Folder" referent="3">
+      <Item class="Folder" referent="7">
         <Properties>
           <string name="Name">Client</string>
         </Properties>
-        <Item class="ModuleScript" referent="4">
+        <Item class="ModuleScript" referent="8">
           <Properties>
             <string name="Name">App</string>
             <string name="Source"><![CDATA[--[[
@@ -53,6 +123,7 @@ local Signal = require(script.Parent.Signal)
 local Hud = require(script.Parent.Hud)
 local PartView = require(script.Parent.PartView)
 local PlotView = require(script.Parent.PlotView)
+local MachineView = require(script.Parent.MachineView)
 
 local App = {}
 
@@ -264,6 +335,11 @@ function App.init()
 	Hud.init(App)
 	PartView.init(App.remotes)
 	PlotView.init(App)
+	MachineView.init()
+
+	-- Sell coins fly to the counter; a bought machine pops the coin card.
+	PartView.onCoinFly = Hud.flyCoin
+	PartView.onBuild = Hud.popBuy
 
 	App.remotes.StateSync.OnClientEvent:Connect(applyState)
 	App.remotes.PlotSync.OnClientEvent:Connect(applyPlot)
@@ -286,7 +362,7 @@ return App
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="5">
+        <Item class="ModuleScript" referent="9">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--[[
@@ -315,6 +391,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local MarketplaceService = game:GetService("MarketplaceService")
+local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
@@ -345,6 +422,8 @@ local buildBar, buildText, buildDir = nil, nil, nil
 local modalLayer, modalPanel = nil, nil
 local flash = nil
 
+local flyLayer = nil
+local lastFlyAt = 0
 local displayCoins = 0
 local coinShown = 0
 local lastRebirths = nil
@@ -2350,6 +2429,70 @@ function Hud.flash(color: Color3?)
 	TweenService:Create(flash, TweenInfo.new(0.5), { BackgroundTransparency = 1 }):Play()
 end
 
+-- Screen point of the coin counter, used as the end of the coin fly.
+local function coinScreenCenter(): Vector2
+	if not coinValue then
+		return Vector2.new(0, 0)
+	end
+	return coinValue.AbsolutePosition + coinValue.AbsoluteSize / 2
+end
+
+-- A small gold square flies from the machine to the coin counter once per sale.
+-- Pooled nothing, capped at 1 new fly every 0.12 s and a 0.38 s life.
+local function flyCoin(worldPosition: Vector3)
+	if not flyLayer or not Workspace.CurrentCamera then
+		return
+	end
+	local now = os.clock()
+	if now - lastFlyAt < 0.12 then
+		return
+	end
+	lastFlyAt = now
+
+	local point, onScreen = Workspace.CurrentCamera:WorldToViewportPoint(worldPosition)
+	if not onScreen then
+		return
+	end
+
+	local dot = Instance.new("Frame")
+	dot.Name = "CoinFly"
+	dot.AnchorPoint = Vector2.new(0.5, 0.5)
+	dot.Size = UDim2.fromOffset(16, 16)
+	dot.Position = UDim2.fromOffset(point.X, point.Y)
+	dot.BackgroundColor3 = P.Gold
+	dot.BorderSizePixel = 0
+	dot.ZIndex = 40
+	dot.Parent = flyLayer
+	Theme.stroke(dot, P.Ink, 2)
+
+	local target = coinScreenCenter()
+	dot.Position = UDim2.fromOffset(point.X, point.Y)
+	TweenService:Create(dot, TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		Position = UDim2.fromOffset(target.X, target.Y),
+		Size = UDim2.fromOffset(8, 8),
+		BackgroundTransparency = 0.15,
+	}):Play()
+	task.delay(0.4, function()
+		if dot.Parent then
+			dot:Destroy()
+		end
+		if coinCard then
+			Theme.pop(coinCard)
+		end
+	end)
+end
+
+function Hud.flyCoin(worldPosition: Vector3)
+	flyCoin(worldPosition)
+end
+
+-- Buy feedback: a short pop on the coin card, well under 0.3 s each way.
+function Hud.popBuy()
+	if coinCard then
+		Theme.pop(coinCard)
+	end
+end
+
 function Hud.init(appRef: any)
 	app = appRef
 	playerGui = player:WaitForChild("PlayerGui")
@@ -2367,6 +2510,13 @@ function Hud.init(appRef: any)
 	root.BackgroundTransparency = 1
 	root.Size = UDim2.fromScale(1, 1)
 	root.Parent = screenGui
+
+	flyLayer = Instance.new("Frame")
+	flyLayer.Name = "FlyLayer"
+	flyLayer.BackgroundTransparency = 1
+	flyLayer.Size = UDim2.fromScale(1, 1)
+	flyLayer.ZIndex = 30
+	flyLayer.Parent = root
 
 	buildToasts()
 	buildTopBar()
@@ -2393,7 +2543,154 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="6">
+        <Item class="ModuleScript" referent="10">
+          <Properties>
+            <string name="Name">MachineView</string>
+            <string name="Source"><![CDATA[--[[
+	MachineView
+	-----------
+	Client-side life for the machine models.
+
+	The server never moves machine parts: it only flips the "Running" attribute
+	when a machine does work. This module finds every model tagged PFT_Machine,
+	animates its one "Moving" part and switches its "Glow" part on and off.
+
+	Everything is local, so a phone pays no network cost for the animation.
+	Models are collected once from CollectionService; the render loop walks a
+	flat array of a few dozen entries.
+]]
+
+local CollectionService = game:GetService("CollectionService")
+local RunService = game:GetService("RunService")
+
+local MachineView = {}
+
+local TAG = "PFT_Machine"
+local OFF_COLOR = Color3.fromRGB(34, 36, 44)
+
+local entries = {}          -- array of entry tables
+local byModel = {}          -- [Model] = entry
+
+local clock = 0
+
+local function applyGlow(entry: any)
+	local glow = entry.glow
+	if not glow then
+		return
+	end
+	if entry.running then
+		glow.Material = entry.glowMaterial or Enum.Material.Neon
+		glow.Color = entry.glowColor
+		glow.Transparency = 0
+	else
+		glow.Material = Enum.Material.SmoothPlastic
+		glow.Color = OFF_COLOR
+	end
+end
+
+local function applyRunning(entry: any)
+	entry.running = entry.model:GetAttribute("Running") == true
+	applyGlow(entry)
+end
+
+local function watch(model: Instance)
+	if byModel[model] or model:GetAttribute("Ghost") == true then
+		return
+	end
+	local moving = model:FindFirstChild("Moving")
+	if not (moving and moving:IsA("BasePart")) then
+		return
+	end
+	local glow = model:FindFirstChild("Glow")
+	if glow and not glow:IsA("BasePart") then
+		glow = nil
+	end
+
+	local entry = {
+		model = model,
+		moving = moving,
+		base = moving.CFrame,
+		baseSize = moving.Size,
+		motion = model:GetAttribute("Motion") or "slide",
+		glow = glow,
+		glowColor = glow and glow.Color or Color3.new(1, 1, 1),
+		glowMaterial = glow and glow.Material or Enum.Material.Neon,
+		running = false,
+		phase = math.random() * 6.28,
+	}
+	byModel[model] = entry
+	table.insert(entries, entry)
+	applyRunning(entry)
+
+	model:GetAttributeChangedSignal("Running"):Connect(function()
+		if byModel[model] == entry then
+			applyRunning(entry)
+		end
+	end)
+end
+
+local function unwatch(model: Instance)
+	local entry = byModel[model]
+	if not entry then
+		return
+	end
+	byModel[model] = nil
+	for i = #entries, 1, -1 do
+		if entries[i] == entry then
+			table.remove(entries, i)
+			break
+		end
+	end
+end
+
+local function animate(entry: any)
+	local moving = entry.moving
+	if not (moving and moving.Parent) then
+		return
+	end
+	if not entry.running then
+		moving.CFrame = entry.base
+		return
+	end
+	local t = clock + entry.phase
+	local motion = entry.motion
+	if motion == "spin" then
+		moving.CFrame = entry.base * CFrame.Angles(0, t * 3.2, 0)
+	elseif motion == "pump" then
+		moving.CFrame = entry.base * CFrame.new(0, -math.abs(math.sin(t * 4.5)) * 0.34, 0)
+	elseif motion == "sweep" then
+		moving.CFrame = entry.base * CFrame.Angles(0, math.sin(t * 2.6) * 0.55, 0)
+	else -- slide
+		moving.CFrame = entry.base * CFrame.new(0, 0, math.sin(t * 5) * 0.55)
+	end
+end
+
+function MachineView.init()
+	for _, model in ipairs(CollectionService:GetTagged(TAG)) do
+		watch(model)
+	end
+
+	CollectionService:GetInstanceAddedSignal(TAG):Connect(watch)
+	CollectionService:GetInstanceRemovedSignal(TAG):Connect(unwatch)
+
+	RunService.RenderStepped:Connect(function(delta)
+		clock += math.min(delta, 0.1)
+		for _, entry in ipairs(entries) do
+			animate(entry)
+		end
+	end)
+end
+
+-- For tests: how many machines are animated right now.
+function MachineView.count(): number
+	return #entries
+end
+
+return MachineView
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="11">
           <Properties>
             <string name="Name">PartView</string>
             <string name="Source"><![CDATA[--[[
@@ -2420,6 +2717,10 @@ local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
 local Theme = require(script.Parent.Theme)
 
 local PartView = {}
+
+-- Hooks set by App: coin fly to the counter and the buy pop.
+PartView.onCoinFly = nil
+PartView.onBuild = nil
 
 local STRIDE = 6
 local MAX_PARTS = 420
@@ -2647,10 +2948,16 @@ local function onFx(event: any)
 			if sale.v and sale.v > 0 then
 				coinPopup(position, sale.v)
 				sparkBurst(position, Config.Palette.Gold, 2)
+				if count <= 2 and PartView.onCoinFly then
+					PartView.onCoinFly(position)
+				end
 			else
 				sparkBurst(position, Config.Palette.Teal, 2)
 			end
 		end
+	end
+	if event.kind == "build" and PartView.onBuild then
+		PartView.onBuild(event)
 	end
 end
 
@@ -2699,7 +3006,7 @@ return PartView
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="7">
+        <Item class="ModuleScript" referent="12">
           <Properties>
             <string name="Name">PlotView</string>
             <string name="Source"><![CDATA[--[[
@@ -3258,7 +3565,7 @@ return PlotView
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="8">
+        <Item class="ModuleScript" referent="13">
           <Properties>
             <string name="Name">Signal</string>
             <string name="Source"><![CDATA[--[[
@@ -3309,7 +3616,7 @@ return Signal
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="9">
+        <Item class="ModuleScript" referent="14">
           <Properties>
             <string name="Name">Theme</string>
             <string name="Source"><![CDATA[--[[
@@ -3467,13 +3774,21 @@ function Theme.button(props: { [string]: any }): TextButton
 		end)
 	end
 
-	-- small pixel press effect
-	button.MouseButton1Down:Connect(function()
-		tween(button, TweenInfo.new(0.06), { BackgroundColor3 = (props.color or P.Gold):Lerp(Color3.new(0, 0, 0), 0.12) })
-	end)
-	button.MouseButton1Up:Connect(function()
-		tween(button, TweenInfo.new(0.08), { BackgroundColor3 = props.color or P.Gold })
-	end)
+	-- gold pressed state: darker fill and a 2 px push down, the classic arcade feel
+	local baseColor = props.color or P.Gold
+	local pressedColor = baseColor:Lerp(P.Ink, 0.3)
+	local basePosition = button.Position
+	local function press()
+		button.Position = basePosition + UDim2.fromOffset(0, 2)
+		button.BackgroundColor3 = pressedColor
+	end
+	local function release()
+		button.Position = basePosition
+		button.BackgroundColor3 = baseColor
+	end
+	button.MouseButton1Down:Connect(press)
+	button.MouseButton1Up:Connect(release)
+	button.MouseLeave:Connect(release)
 
 	button.Parent = props.parent
 	return button
@@ -3538,6 +3853,17 @@ function Theme.scroller(props: { [string]: any }): ScrollingFrame
 	return scroll
 end
 
+-- Short squish used when a machine is bought. Under 0.3 s total.
+function Theme.pop(gui: GuiObject)
+	local base = gui.Size
+	local grow = UDim2.new(base.X.Scale, base.X.Offset + 10, base.Y.Scale, base.Y.Offset + 6)
+	local up = TweenService:Create(gui, TweenInfo.new(0.11, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = grow })
+	up:Play()
+	up.Completed:Connect(function()
+		tween(gui, TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = base })
+	end)
+end
+
 function Theme.clear(parent: Instance)
 	for _, child in ipairs(parent:GetChildren()) do
 		if not child:IsA("UIListLayout") and not child:IsA("UIPadding") and not child:IsA("UIGridLayout") then
@@ -3551,7 +3877,7 @@ return Theme
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="10">
+      <Item class="ModuleScript" referent="15">
         <Properties>
           <string name="Name">Config</string>
           <string name="Source"><![CDATA[--[[
@@ -3940,20 +4266,33 @@ return Config
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="11">
+      <Item class="ModuleScript" referent="16">
         <Properties>
           <string name="Name">MachineModel</string>
           <string name="Source"><![CDATA[--[[
 	MachineModel
 	------------
 	Builds the chunky pixel/voxel machine models from plain Parts.
-	No uploaded images, no meshes: boxes, neon accents and a surface text label.
 
-	Local space convention: +X is right, -Z is forward (the way parts travel).
-	Call build(type, cframe) where cframe is rotated so -Z points along the
-	machine's facing. Every model is anchored; the server owns the real copies.
+	Every machine has the same readable recipe:
+	  * Base    - a dark metal pad that rests on the plot floor
+	  * Body    - a coloured metal body that gives the machine its silhouette
+	  * Moving  - one part that animates while the machine is running
+	  * Glow    - one neon part that lights up while the machine is running
+	  * Pipe / Crate / Trim - small props that make the machine read at distance
+
+	No uploaded images, no meshes. Materials do the work: Metal bodies, Rubber
+	belts, Wooden crates, Neon accents, Concrete pads.
+
+	Local space: +X is right, -Z is forward (the way parts travel).
+	Every model is anchored and its base bottom sits at y = 0, so the server can
+	pivot it onto a cell without any part floating.
+
+	The model carries the attributes "Running", "Motion" and "Accent". The client
+	MachineView reads them to animate the Moving part and switch the Glow part.
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
@@ -3961,8 +4300,30 @@ local Palette = Config.Palette
 
 local MachineModel = {}
 
+MachineModel.PART_LIMIT = 40
+
+local TAG_MACHINE = "PFT_Machine"
+
+-- Materials used by the factory. No machine part is left on the flat default.
+local MATERIAL = {
+	Metal = Enum.Material.Metal,
+	Rubber = Enum.Material.Rubber,
+	Wood = Enum.Material.WoodPlanks,
+	Neon = Enum.Material.Neon,
+	Concrete = Enum.Material.Concrete,
+	Corroded = Enum.Material.CorrodedMetal,
+}
+
 local function color(name: string): Color3
 	return Palette[name] or Palette.Steel
+end
+
+local function shade(c: Color3, amount: number): Color3
+	return Color3.new(
+		math.clamp(c.R * amount, 0, 1),
+		math.clamp(c.G * amount, 0, 1),
+		math.clamp(c.B * amount, 0, 1)
+	)
 end
 
 local function makePart(
@@ -3971,7 +4332,7 @@ local function makePart(
 	size: Vector3,
 	offset: CFrame,
 	partColor: Color3,
-	material: Enum.Material?,
+	material: Enum.Material,
 	shape: Enum.PartType?
 ): Part
 	local part = Instance.new("Part")
@@ -3982,30 +4343,38 @@ local function makePart(
 	part.CanCollide = true
 	part.CanQuery = true -- clients raycast this to select a machine
 	part.CanTouch = false
-	part.CastShadow = false
-	part.Material = material or Enum.Material.SmoothPlastic
+	part.CastShadow = true
+	part.Material = material
 	part.Color = partColor
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	if shape then
 		part.Shape = shape
 	end
+	if material == MATERIAL.Metal and partName ~= "Bolt" then
+		part.Reflectance = 0.05
+	end
 	part.Parent = model
 	return part
 end
 
-local function plateBase(model: Model, accent: Color3)
-	makePart(model, "Base", Vector3.new(3.9, 0.5, 3.9), CFrame.new(0, 0.25, 0), Palette.SteelDark, Enum.Material.Metal)
-	makePart(model, "Belt", Vector3.new(3.9, 0.14, 3.9), CFrame.new(0, 0.55, 0), accent, Enum.Material.SmoothPlastic)
-	-- four hard corner bolts give the chunky voxel read
-	for _, offset in ipairs({
-		Vector3.new(-1.65, 0.62, -1.65),
-		Vector3.new(1.65, 0.62, -1.65),
-		Vector3.new(-1.65, 0.62, 1.65),
-		Vector3.new(1.65, 0.62, 1.65),
-	}) do
-		makePart(model, "Bolt", Vector3.new(0.36, 0.18, 0.36), CFrame.new(offset), Palette.SteelLight)
+-- The shared lower deck. Base bottom is exactly y = 0.
+local function deck(model: Model, accent: Color3)
+	makePart(model, "Base", Vector3.new(3.9, 0.5, 3.9), CFrame.new(0, 0.25, 0), Palette.SteelDark, MATERIAL.Metal)
+	-- concrete plate under the metal pad makes the machine look planted
+	makePart(model, "Plate", Vector3.new(4.1, 0.12, 4.1), CFrame.new(0, 0.06, 0), Color3.fromRGB(74, 76, 84), MATERIAL.Concrete)
+	makePart(model, "DeckTrim", Vector3.new(3.95, 0.1, 3.95), CFrame.new(0, 0.52, 0), shade(accent, 0.8), MATERIAL.Metal)
+	for _, offset in ipairs({ Vector3.new(-1.55, 0.62, -1.55), Vector3.new(1.55, 0.62, 1.55) }) do
+		makePart(model, "Bolt", Vector3.new(0.34, 0.2, 0.34), CFrame.new(offset), Palette.SteelLight, MATERIAL.Metal)
 	end
+end
+
+-- The one neon light that turns on while the machine works.
+local function glow(model: Model, size: Vector3, offset: CFrame, accent: Color3, partName: string?)
+	local part = makePart(model, partName or "Glow", size, offset, accent, MATERIAL.Neon)
+	part.CastShadow = false
+	part.Reflectance = 0
+	return part
 end
 
 local function levelLabel(model: Model, topY: number)
@@ -4015,7 +4384,7 @@ local function levelLabel(model: Model, topY: number)
 		Vector3.new(1.7, 0.62, 0.16),
 		CFrame.new(0, topY, 1.8),
 		Palette.Ink,
-		Enum.Material.SmoothPlastic
+		MATERIAL.Metal
 	)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "LevelGui"
@@ -4039,186 +4408,237 @@ end
 local builders = {}
 
 builders.conveyor = function(model: Model)
-	plateBase(model, Palette.Steel)
-	makePart(model, "BeltSurface", Vector3.new(3.2, 0.12, 3.5), CFrame.new(0, 0.66, 0), Palette.SteelDark, Enum.Material.Metal)
-	makePart(model, "RailL", Vector3.new(0.22, 0.4, 3.9), CFrame.new(-1.8, 0.85, 0), Palette.SteelLight)
-	makePart(model, "RailR", Vector3.new(0.22, 0.4, 3.9), CFrame.new(1.8, 0.85, 0), Palette.SteelLight)
+	local accent = Palette.Steel
+	deck(model, accent)
+	makePart(model, "Frame", Vector3.new(3.6, 0.34, 3.8), CFrame.new(0, 0.7, 0), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "Belt", Vector3.new(3.2, 0.16, 3.6), CFrame.new(0, 0.92, 0), Color3.fromRGB(48, 50, 58), MATERIAL.Rubber)
+	makePart(model, "RailL", Vector3.new(0.22, 0.42, 3.7), CFrame.new(-1.75, 1.05, 0), Palette.SteelLight, MATERIAL.Metal)
+	makePart(model, "RailR", Vector3.new(0.22, 0.42, 3.7), CFrame.new(1.75, 1.05, 0), Palette.SteelLight, MATERIAL.Metal)
 	for i = -1, 1 do
-		makePart(model, "Chevron", Vector3.new(1.9, 0.1, 0.34), CFrame.new(0, 0.74, i * 1.05), Palette.Gold, Enum.Material.Neon)
+		makePart(model, "Roller", Vector3.new(2.9, 0.18, 0.18), CFrame.new(0, 1.0, i * 1.1), Palette.Steel, MATERIAL.Metal, Enum.PartType.Cylinder)
 	end
-	levelLabel(model, 1.35)
+	local moving = makePart(model, "Moving", Vector3.new(1.9, 0.12, 0.42), CFrame.new(0, 1.02, 0), Palette.Gold, MATERIAL.Neon)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.2, 0.1, 0.16), CFrame.new(0, 0.56, -1.85), Palette.Gold)
+	levelLabel(model, 1.5)
 end
 
 builders.dropper = function(model: Model)
-	plateBase(model, Palette.Orange)
-	-- hopper: two stacked blocky boxes, narrower at the bottom
-	makePart(model, "HopperTop", Vector3.new(3.0, 1.1, 3.0), CFrame.new(0, 2.35, 0), Palette.Orange)
-	makePart(model, "HopperMid", Vector3.new(2.3, 0.7, 2.3), CFrame.new(0, 1.45, 0), Palette.Orange)
-	makePart(model, "HopperLip", Vector3.new(3.2, 0.2, 3.2), CFrame.new(0, 2.95, 0), Palette.Gold, Enum.Material.Neon)
-	makePart(model, "Chute", Vector3.new(1.15, 1.0, 1.3), CFrame.new(0, 1.5, -1.45), Palette.SteelDark)
-	makePart(model, "ChuteGlow", Vector3.new(0.85, 0.2, 0.95), CFrame.new(0, 1.05, -1.5), Palette.Gold, Enum.Material.Neon)
-	makePart(model, "LegL", Vector3.new(0.3, 1.2, 0.3), CFrame.new(-1.55, 1.15, -1.2), Palette.SteelDark)
-	makePart(model, "LegR", Vector3.new(0.3, 1.2, 0.3), CFrame.new(1.55, 1.15, -1.2), Palette.SteelDark)
-	levelLabel(model, 3.35)
-end
-
-builders.premiumDropper = function(model: Model)
-	plateBase(model, Palette.Gold)
-	makePart(model, "HopperTop", Vector3.new(3.2, 1.3, 3.2), CFrame.new(0, 2.5, 0), Palette.Gold)
-	makePart(model, "HopperMid", Vector3.new(2.4, 0.8, 2.4), CFrame.new(0, 1.45, 0), Palette.GoldDark)
-	makePart(model, "Crown", Vector3.new(3.4, 0.24, 3.4), CFrame.new(0, 3.2, 0), Palette.White, Enum.Material.Neon)
-	makePart(model, "Chute", Vector3.new(1.2, 1.1, 1.4), CFrame.new(0, 1.55, -1.5), Palette.GoldDark)
-	makePart(model, "ChuteGlow", Vector3.new(0.9, 0.22, 1.0), CFrame.new(0, 1.05, -1.55), Palette.White, Enum.Material.Neon)
-	for i = -1, 1, 2 do
-		makePart(model, "Pillar", Vector3.new(0.4, 2.2, 0.4), CFrame.new(i * 1.7, 1.55, 1.6), Palette.GoldDark)
-	end
-	levelLabel(model, 3.6)
-end
-
-builders.seller = function(model: Model)
-	plateBase(model, Palette.Gold)
-	makePart(model, "Counter", Vector3.new(3.2, 1.2, 2.4), CFrame.new(0, 1.25, 0.4), Palette.SteelLight)
-	makePart(model, "Screen", Vector3.new(2.4, 0.9, 0.16), CFrame.new(0, 1.9, 1.62), Palette.Ink)
-	makePart(model, "ScreenGlow", Vector3.new(2.1, 0.6, 0.1), CFrame.new(0, 1.9, 1.72), Palette.Gold, Enum.Material.Neon)
-	makePart(model, "Drawer", Vector3.new(3.0, 0.55, 1.0), CFrame.new(0, 0.85, -0.95), Palette.GoldDark, Enum.Material.Metal)
-	makePart(model, "Awning", Vector3.new(3.5, 0.22, 1.2), CFrame.new(0, 2.75, -0.4), Palette.Teal, Enum.Material.Neon)
+	local accent = Palette.Orange
+	deck(model, accent)
+	makePart(model, "HopperTop", Vector3.new(3.0, 1.1, 3.0), CFrame.new(0, 2.2, 0.2), accent, MATERIAL.Metal)
+	makePart(model, "HopperMid", Vector3.new(2.3, 0.7, 2.3), CFrame.new(0, 1.35, 0.2), shade(accent, 0.85), MATERIAL.Metal)
+	makePart(model, "Chute", Vector3.new(1.2, 0.9, 1.3), CFrame.new(0, 1.3, -1.5), Palette.SteelDark, MATERIAL.Corroded)
+	makePart(model, "LegL", Vector3.new(0.3, 1.1, 0.3), CFrame.new(-1.5, 1.05, -1.1), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "LegR", Vector3.new(0.3, 1.1, 0.3), CFrame.new(1.5, 1.05, -1.1), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "Piston", Vector3.new(0.42, 0.9, 0.42), CFrame.new(0, 2.05, -1.2), Palette.SteelLight, MATERIAL.Metal)
+	local moving = makePart(model, "Moving", Vector3.new(0.9, 0.26, 0.9), CFrame.new(0, 1.75, -1.5), Palette.Gold, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(3.1, 0.16, 3.1), CFrame.new(0, 2.78, 0.2), Palette.Gold)
+	glow(model, Vector3.new(0.9, 0.16, 0.9), CFrame.new(0, 0.95, -1.5), accent, "ChuteGlow")
 	levelLabel(model, 3.15)
 end
 
-local processorBuilders = {}
-
-processorBuilders.upgrader2 = function(model: Model, accent: Color3)
-	makePart(model, "Press", Vector3.new(2.8, 1.6, 2.6), CFrame.new(0, 1.6, 0), Palette.PanelLight)
-	makePart(model, "PressGlow", Vector3.new(2.2, 0.28, 0.6), CFrame.new(0, 1.55, 0), accent, Enum.Material.Neon)
-	makePart(model, "Anvil", Vector3.new(2.6, 0.35, 1.0), CFrame.new(0, 1.05, 0), Palette.SteelLight, Enum.Material.Metal)
+builders.premiumDropper = function(model: Model)
+	local accent = Palette.Gold
+	deck(model, accent)
+	makePart(model, "HopperTop", Vector3.new(3.2, 1.3, 3.2), CFrame.new(0, 2.35, 0), accent, MATERIAL.Metal)
+	makePart(model, "HopperMid", Vector3.new(2.4, 0.8, 2.4), CFrame.new(0, 1.35, 0), Palette.GoldDark, MATERIAL.Metal)
+	makePart(model, "Chute", Vector3.new(1.2, 1.0, 1.4), CFrame.new(0, 1.35, -1.55), Palette.GoldDark, MATERIAL.Corroded)
 	for i = -1, 1, 2 do
-		makePart(model, "Piston", Vector3.new(0.5, 1.9, 0.5), CFrame.new(i * 1.0, 2.4, 0.8), Palette.Steel)
+		makePart(model, "Pillar", Vector3.new(0.36, 2.0, 0.36), CFrame.new(i * 1.6, 1.45, 1.5), Palette.GoldDark, MATERIAL.Metal)
 	end
+	makePart(model, "Crate", Vector3.new(0.9, 0.9, 0.9), CFrame.new(1.35, 0.95, -1.2), Palette.SteelDark, MATERIAL.Wood)
+	local moving = makePart(model, "Moving", Vector3.new(1.0, 0.3, 1.0), CFrame.new(0, 1.85, -1.6), Palette.White, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(3.4, 0.22, 3.4), CFrame.new(0, 3.05, 0), Palette.White)
+	levelLabel(model, 3.45)
 end
 
-processorBuilders.upgrader5 = function(model: Model, accent: Color3)
-	makePart(model, "Frame", Vector3.new(3.1, 0.4, 3.0), CFrame.new(0, 1.2, 0), Palette.SteelDark, Enum.Material.Metal)
-	for i = -1, 1, 2 do
-		makePart(model, "Pillar", Vector3.new(0.5, 2.6, 0.6), CFrame.new(i * 1.4, 2.1, 0), Palette.Steel)
-	end
-	makePart(model, "Top", Vector3.new(3.2, 0.5, 0.8), CFrame.new(0, 3.2, 0), Palette.SteelDark, Enum.Material.Metal)
-	makePart(model, "Core", Vector3.new(1.5, 1.2, 1.4), CFrame.new(0, 2.0, 0), accent, Enum.Material.Neon)
-	makePart(model, "Wrap", Vector3.new(2.4, 0.16, 2.4), CFrame.new(0, 1.05, 0), Palette.GoldDark)
-end
-
-processorBuilders.upgrader10 = function(model: Model, accent: Color3)
-	makePart(model, "Chamber", Vector3.new(2.6, 2.4, 2.6), CFrame.new(0, 2.0, 0), Palette.Panel)
-	makePart(model, "Glass", Vector3.new(2.1, 1.6, 2.1), CFrame.new(0, 2.1, 0), accent, Enum.Material.Neon)
-	makePart(model, "Lid", Vector3.new(3.0, 0.3, 3.0), CFrame.new(0, 3.3, 0), Palette.SteelLight, Enum.Material.Metal)
-	makePart(model, "LidGlow", Vector3.new(2.6, 0.12, 2.6), CFrame.new(0, 3.5, 0), Palette.White, Enum.Material.Neon)
-	for i = -1, 1, 2 do
-		makePart(model, "Leg", Vector3.new(0.6, 1.0, 0.6), CFrame.new(i * 1.1, 0.9, 0.9), Palette.SteelDark)
-	end
-end
-
-processorBuilders.furnace = function(model: Model, accent: Color3)
-	makePart(model, "Furnace", Vector3.new(2.8, 2.0, 2.6), CFrame.new(0, 1.7, 0.2), Palette.SteelDark, Enum.Material.Metal)
-	makePart(model, "Mouth", Vector3.new(1.7, 0.25, 0.9), CFrame.new(0, 1.55, -0.95), Palette.Ink)
-	makePart(model, "Fire", Vector3.new(1.5, 0.7, 0.7), CFrame.new(0, 1.45, -0.85), accent, Enum.Material.Neon)
-	makePart(model, "Chimney", Vector3.new(0.8, 1.8, 0.8), CFrame.new(0.9, 3.2, 0.5), Palette.SteelDark, Enum.Material.Metal)
-	makePart(model, "ChimneyGlow", Vector3.new(0.95, 0.2, 0.95), CFrame.new(0.9, 4.15, 0.5), Palette.Gold, Enum.Material.Neon)
-end
-
-processorBuilders.washer = function(model: Model, accent: Color3)
-	makePart(model, "Tank", Vector3.new(2.7, 1.6, 2.7), CFrame.new(0, 1.4, 0), Palette.SteelLight)
-	makePart(model, "Water", Vector3.new(2.3, 0.55, 2.3), CFrame.new(0, 2.0, 0), accent, Enum.Material.Neon)
-	makePart(model, "Lid", Vector3.new(2.9, 0.2, 2.9), CFrame.new(0, 2.35, 0), Palette.SteelDark, Enum.Material.Metal)
-	for i = -1, 1, 2 do
-		makePart(model, "Brush", Vector3.new(0.4, 0.9, 0.4), CFrame.new(i * 0.9, 2.6, 0), Palette.Steel)
-	end
-	makePart(model, "Pipe", Vector3.new(0.35, 1.3, 0.35), CFrame.new(-1.4, 0.9, -1.2), Palette.Teal, Enum.Material.Metal)
-end
-
-processorBuilders.painter = function(model: Model, accent: Color3)
-	makePart(model, "Gantry", Vector3.new(3.1, 0.4, 1.0), CFrame.new(0, 3.0, 0), Palette.SteelDark, Enum.Material.Metal)
-	for i = -1, 1, 2 do
-		makePart(model, "Post", Vector3.new(0.35, 2.6, 0.35), CFrame.new(i * 1.45, 1.9, 0), Palette.Steel)
-	end
-	makePart(model, "Spray", Vector3.new(1.6, 0.5, 0.9), CFrame.new(0, 2.6, 0), accent)
-	makePart(model, "SprayGlow", Vector3.new(1.2, 0.5, 0.5), CFrame.new(0, 2.15, 0), accent, Enum.Material.Neon)
-	for i = -1, 1 do
-		makePart(model, "PaintCan", Vector3.new(0.5, 0.7, 0.5), CFrame.new(i * 1.6, 1.05, 1.2), i == 0 and Palette.Red or Palette.Teal)
-	end
-end
-
-builders.furnace = function(model: Model)
-	plateBase(model, Palette.Orange)
-	processorBuilders.furnace(model, Palette.Orange)
-	levelLabel(model, 4.4)
-end
-
-builders.washer = function(model: Model)
-	plateBase(model, Palette.Teal)
-	processorBuilders.washer(model, Palette.Teal)
+builders.seller = function(model: Model)
+	local accent = Palette.Gold
+	deck(model, accent)
+	makePart(model, "Counter", Vector3.new(3.2, 1.2, 2.4), CFrame.new(0, 1.15, 0.4), Palette.SteelLight, MATERIAL.Metal)
+	makePart(model, "Screen", Vector3.new(2.4, 0.9, 0.16), CFrame.new(0, 1.85, 1.62), Palette.Ink, MATERIAL.Metal)
+	glow(model, Vector3.new(2.1, 0.6, 0.1), CFrame.new(0, 1.85, 1.72), Palette.Gold, "ScreenGlow")
+	makePart(model, "Drawer", Vector3.new(3.0, 0.55, 1.0), CFrame.new(0, 0.8, -0.95), Palette.GoldDark, MATERIAL.Metal)
+	makePart(model, "Awning", Vector3.new(3.5, 0.22, 1.2), CFrame.new(0, 2.6, -0.4), Palette.Teal, MATERIAL.Metal)
+	makePart(model, "Crate", Vector3.new(0.8, 0.8, 0.8), CFrame.new(-1.5, 0.9, 1.45), Palette.SteelDark, MATERIAL.Wood)
+	local moving = makePart(model, "Moving", Vector3.new(1.6, 0.18, 0.9), CFrame.new(0, 1.78, -0.2), Palette.Gold, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.4, 0.12, 0.3), CFrame.new(0, 0.56, -1.9), Palette.Gold)
 	levelLabel(model, 3.0)
 end
 
-builders.painter = function(model: Model)
-	plateBase(model, Palette.Red)
-	processorBuilders.painter(model, Palette.Red)
-	levelLabel(model, 3.4)
-end
-
-builders.upgrader2 = function(model: Model)
-	plateBase(model, Palette.Teal)
-	processorBuilders.upgrader2(model, Palette.Teal)
-	levelLabel(model, 3.3)
-end
-
-builders.upgrader5 = function(model: Model)
-	plateBase(model, Palette.Gold)
-	processorBuilders.upgrader5(model, Palette.Gold)
-	levelLabel(model, 3.6)
-end
-
-builders.upgrader10 = function(model: Model)
-	plateBase(model, Palette.Teal)
-	processorBuilders.upgrader10(model, Palette.Teal)
-	levelLabel(model, 3.8)
-end
-
 builders.collector = function(model: Model)
-	plateBase(model, Palette.Teal)
-	makePart(model, "Post", Vector3.new(0.6, 1.6, 0.6), CFrame.new(0, 1.5, 0), Palette.SteelDark, Enum.Material.Metal)
-	makePart(model, "Head", Vector3.new(1.2, 0.8, 1.2), CFrame.new(0, 2.5, 0), Palette.SteelLight)
-	makePart(model, "Eye", Vector3.new(0.7, 0.3, 0.12), CFrame.new(0, 2.55, -0.62), Palette.Teal, Enum.Material.Neon)
-	for i = -1, 1, 2 do
-		makePart(model, "Arm", Vector3.new(0.9, 0.25, 0.25), CFrame.new(i * 0.95, 1.9, 0), Palette.Teal, Enum.Material.Metal)
-		makePart(model, "Claw", Vector3.new(0.25, 0.6, 0.25), CFrame.new(i * 1.35, 1.6, 0), Palette.Gold, Enum.Material.Neon)
-	end
-	levelLabel(model, 3.1)
+	local accent = Palette.Teal
+	deck(model, accent)
+	makePart(model, "Post", Vector3.new(0.6, 1.6, 0.6), CFrame.new(0, 1.35, 0), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "Head", Vector3.new(1.2, 0.8, 1.2), CFrame.new(0, 2.35, 0), Palette.SteelLight, MATERIAL.Metal)
+	glow(model, Vector3.new(0.7, 0.3, 0.12), CFrame.new(0, 2.4, -0.62), Palette.Teal, "Eye")
+	makePart(model, "ArmL", Vector3.new(0.9, 0.25, 0.25), CFrame.new(-0.95, 1.85, 0), accent, MATERIAL.Metal)
+	makePart(model, "ArmR", Vector3.new(0.9, 0.25, 0.25), CFrame.new(0.95, 1.85, 0), accent, MATERIAL.Metal)
+	local moving = makePart(model, "Moving", Vector3.new(0.6, 0.5, 0.6), CFrame.new(0, 1.3, -0.9), Palette.Gold, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.4, 0.12, 2.4), CFrame.new(0, 0.56, 0), accent)
+	levelLabel(model, 2.95)
 end
 
 builders.storage = function(model: Model)
-	plateBase(model, Palette.SteelLight)
-	makePart(model, "Silo", Vector3.new(2.6, 2.6, 2.6), CFrame.new(0, 2.1, 0), Palette.SteelLight)
-	makePart(model, "Hoops", Vector3.new(2.75, 0.2, 2.75), CFrame.new(0, 1.4, 0), Palette.SteelDark, Enum.Material.Metal)
-	makePart(model, "Hoops2", Vector3.new(2.75, 0.2, 2.75), CFrame.new(0, 2.6, 0), Palette.SteelDark, Enum.Material.Metal)
-	makePart(model, "Window", Vector3.new(0.9, 1.4, 0.12), CFrame.new(0, 2.0, -1.33), Palette.Gold, Enum.Material.Neon)
-	makePart(model, "Roof", Vector3.new(2.9, 0.3, 2.9), CFrame.new(0, 3.5, 0), Palette.Panel)
-	levelLabel(model, 3.9)
+	local accent = Palette.SteelLight
+	deck(model, accent)
+	makePart(model, "Silo", Vector3.new(2.6, 2.6, 2.6), CFrame.new(0, 2.0, 0), Palette.SteelLight, MATERIAL.Metal)
+	makePart(model, "HoopA", Vector3.new(2.75, 0.2, 2.75), CFrame.new(0, 1.3, 0), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "HoopB", Vector3.new(2.75, 0.2, 2.75), CFrame.new(0, 2.5, 0), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "Roof", Vector3.new(2.9, 0.3, 2.9), CFrame.new(0, 3.4, 0), Palette.Panel, MATERIAL.Metal)
+	glow(model, Vector3.new(0.9, 1.4, 0.12), CFrame.new(0, 1.9, -1.33), Palette.Gold, "Window")
+	makePart(model, "Pipe", Vector3.new(0.3, 1.6, 0.3), CFrame.new(1.5, 0.95, -1.3), Palette.Teal, MATERIAL.Corroded)
+	local moving = makePart(model, "Moving", Vector3.new(1.0, 0.16, 0.7), CFrame.new(0, 3.55, 0), Palette.Gold, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.2, 0.12, 0.3), CFrame.new(0, 0.56, 1.9), Palette.SteelLight)
+	levelLabel(model, 3.8)
+end
+
+local function press(model: Model, accent: Color3, labelY: number)
+	deck(model, accent)
+	makePart(model, "Press", Vector3.new(2.8, 1.6, 2.6), CFrame.new(0, 1.6, 0), Palette.PanelLight, MATERIAL.Metal)
+	makePart(model, "Anvil", Vector3.new(2.6, 0.35, 1.0), CFrame.new(0, 1.0, 0), Palette.SteelLight, MATERIAL.Metal)
+	for i = -1, 1, 2 do
+		makePart(model, "Piston", Vector3.new(0.42, 1.7, 0.42), CFrame.new(i * 1.0, 2.1, 0.8), Palette.Steel, MATERIAL.Metal)
+	end
+	local moving = makePart(model, "Moving", Vector3.new(1.9, 0.5, 1.2), CFrame.new(0, 2.35, 0), Palette.SteelLight, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.2, 0.22, 0.5), CFrame.new(0, 1.45, -1.32), accent)
+	levelLabel(model, labelY)
+end
+
+builders.upgrader2 = function(model: Model)
+	press(model, Palette.Teal, 3.2)
+end
+
+builders.upgrader5 = function(model: Model)
+	local accent = Palette.Gold
+	deck(model, accent)
+	makePart(model, "Frame", Vector3.new(3.1, 0.4, 3.0), CFrame.new(0, 1.1, 0), Palette.SteelDark, MATERIAL.Metal)
+	for i = -1, 1, 2 do
+		makePart(model, "Pillar", Vector3.new(0.5, 2.6, 0.6), CFrame.new(i * 1.4, 2.0, 0), Palette.Steel, MATERIAL.Metal)
+	end
+	makePart(model, "Top", Vector3.new(3.2, 0.5, 0.8), CFrame.new(0, 3.1, 0), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "Core", Vector3.new(1.5, 1.2, 1.4), CFrame.new(0, 1.9, 0), shade(accent, 0.5), MATERIAL.Metal)
+	local moving = makePart(model, "Moving", Vector3.new(1.2, 0.16, 1.2), CFrame.new(0, 2.4, 0), accent, MATERIAL.Neon)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.4, 0.14, 2.4), CFrame.new(0, 1.32, 0), accent)
+	levelLabel(model, 3.45)
+end
+
+builders.upgrader10 = function(model: Model)
+	local accent = Palette.Teal
+	deck(model, accent)
+	makePart(model, "Chamber", Vector3.new(2.6, 2.2, 2.6), CFrame.new(0, 1.9, 0), Palette.Panel, MATERIAL.Metal)
+	makePart(model, "Lid", Vector3.new(3.0, 0.3, 3.0), CFrame.new(0, 3.15, 0), Palette.SteelLight, MATERIAL.Metal)
+	for i = -1, 1, 2 do
+		makePart(model, "Leg", Vector3.new(0.56, 0.9, 0.56), CFrame.new(i * 1.1, 0.85, 0.9), Palette.SteelDark, MATERIAL.Metal)
+	end
+	local moving = makePart(model, "Moving", Vector3.new(1.6, 0.22, 1.6), CFrame.new(0, 2.2, 0), accent, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.1, 1.4, 2.1), CFrame.new(0, 1.9, 0), accent, "Glass")
+	glow(model, Vector3.new(2.6, 0.12, 2.6), CFrame.new(0, 3.32, 0), Palette.White, "LidGlow")
+	levelLabel(model, 3.5)
+end
+
+builders.furnace = function(model: Model)
+	local accent = Palette.Orange
+	deck(model, accent)
+	makePart(model, "Furnace", Vector3.new(2.8, 2.0, 2.6), CFrame.new(0, 1.6, 0.2), Palette.SteelDark, MATERIAL.Corroded)
+	makePart(model, "Mouth", Vector3.new(1.7, 0.3, 0.9), CFrame.new(0, 1.45, -0.95), Palette.Ink, MATERIAL.Metal)
+	makePart(model, "Chimney", Vector3.new(0.8, 1.8, 0.8), CFrame.new(0.9, 3.1, 0.5), Palette.SteelDark, MATERIAL.Corroded)
+	makePart(model, "Pipe", Vector3.new(0.35, 1.4, 0.35), CFrame.new(-1.3, 1.3, 0.9), Palette.Steel, MATERIAL.Corroded)
+	local moving = makePart(model, "Moving", Vector3.new(1.5, 0.5, 0.16), CFrame.new(0, 1.45, -1.02), Palette.Gold, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(1.1, 0.55, 0.5), CFrame.new(0, 1.55, -0.9), accent, "Fire")
+	glow(model, Vector3.new(0.95, 0.2, 0.95), CFrame.new(0.9, 4.05, 0.5), Palette.Gold, "ChimneyGlow")
+	levelLabel(model, 4.25)
+end
+
+builders.washer = function(model: Model)
+	local accent = Palette.Teal
+	deck(model, accent)
+	makePart(model, "Tank", Vector3.new(2.7, 1.6, 2.7), CFrame.new(0, 1.3, 0), Palette.SteelLight, MATERIAL.Metal)
+	makePart(model, "Lid", Vector3.new(2.9, 0.2, 2.9), CFrame.new(0, 2.2, 0), Palette.SteelDark, MATERIAL.Metal)
+	for i = -1, 1, 2 do
+		makePart(model, "Brush", Vector3.new(0.36, 0.8, 0.36), CFrame.new(i * 0.9, 2.4, 0), Palette.Steel, MATERIAL.Metal)
+	end
+	makePart(model, "Pipe", Vector3.new(0.35, 1.3, 0.35), CFrame.new(-1.4, 0.85, -1.2), Palette.Teal, MATERIAL.Corroded)
+	local moving = makePart(model, "Moving", Vector3.new(1.4, 0.14, 0.3), CFrame.new(0, 2.05, 0), Palette.Teal, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.3, 0.3, 2.3), CFrame.new(0, 1.9, 0), accent, "Water")
+	levelLabel(model, 2.75)
+end
+
+builders.painter = function(model: Model)
+	local accent = Palette.Red
+	deck(model, accent)
+	makePart(model, "Gantry", Vector3.new(3.1, 0.4, 1.0), CFrame.new(0, 2.9, 0), Palette.SteelDark, MATERIAL.Metal)
+	for i = -1, 1, 2 do
+		makePart(model, "Post", Vector3.new(0.35, 2.5, 0.35), CFrame.new(i * 1.45, 1.8, 0), Palette.Steel, MATERIAL.Metal)
+	end
+	makePart(model, "Spray", Vector3.new(1.6, 0.5, 0.9), CFrame.new(0, 2.55, 0), shade(accent, 0.8), MATERIAL.Metal)
+	for i = -1, 1 do
+		makePart(model, "PaintCan", Vector3.new(0.5, 0.7, 0.5), CFrame.new(i * 1.6, 0.95, 1.2), i == -1 and Palette.Red or Palette.Teal, MATERIAL.Metal)
+	end
+	local moving = makePart(model, "Moving", Vector3.new(0.9, 0.3, 0.9), CFrame.new(0, 2.2, 0), Palette.White, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(1.2, 0.45, 0.5), CFrame.new(0, 2.1, 0), accent, "SprayGlow")
+	glow(model, Vector3.new(2.6, 0.12, 0.4), CFrame.new(0, 0.56, -1.85), accent)
+	levelLabel(model, 3.25)
 end
 
 builders.booster = function(model: Model)
-	plateBase(model, Palette.Teal)
-	makePart(model, "Pylon", Vector3.new(0.7, 2.4, 0.7), CFrame.new(0, 1.8, 0), Palette.SteelDark, Enum.Material.Metal)
-	makePart(model, "Core", Vector3.new(0.9, 0.9, 0.9), CFrame.new(0, 3.1, 0), Palette.Teal, Enum.Material.Neon)
-	makePart(model, "RingA", Vector3.new(2.2, 0.16, 2.2), CFrame.new(0, 2.6, 0), Palette.Teal, Enum.Material.Neon)
-	makePart(model, "RingB", Vector3.new(1.5, 0.16, 1.5), CFrame.new(0, 3.6, 0), Palette.Gold, Enum.Material.Neon)
-	makePart(model, "Cap", Vector3.new(0.5, 0.4, 0.5), CFrame.new(0, 4.0, 0), Palette.White, Enum.Material.Neon)
-	levelLabel(model, 4.4)
+	local accent = Palette.Teal
+	deck(model, accent)
+	makePart(model, "Pylon", Vector3.new(0.7, 2.4, 0.7), CFrame.new(0, 1.75, 0), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "Core", Vector3.new(0.9, 0.9, 0.9), CFrame.new(0, 3.0, 0), shade(accent, 0.6), MATERIAL.Metal)
+	makePart(model, "Cap", Vector3.new(0.5, 0.4, 0.5), CFrame.new(0, 3.9, 0), Palette.SteelLight, MATERIAL.Metal)
+	makePart(model, "RingB", Vector3.new(1.5, 0.16, 1.5), CFrame.new(0, 3.5, 0), Palette.Gold, MATERIAL.Neon)
+	local moving = makePart(model, "Moving", Vector3.new(2.2, 0.18, 2.2), CFrame.new(0, 2.55, 0), accent, MATERIAL.Neon)
+	moving.CastShadow = false
+	glow(model, Vector3.new(0.5, 0.5, 0.5), CFrame.new(0, 4.15, 0), Palette.White, "Tip")
+	glow(model, Vector3.new(2.6, 0.12, 2.6), CFrame.new(0, 0.56, 0), accent)
+	levelLabel(model, 4.3)
 end
+
+local MOTION = {
+	conveyor = "slide",
+	dropper = "pump",
+	premiumDropper = "pump",
+	seller = "slide",
+	collector = "sweep",
+	storage = "pump",
+	upgrader2 = "pump",
+	upgrader5 = "spin",
+	upgrader10 = "spin",
+	furnace = "pump",
+	washer = "spin",
+	painter = "sweep",
+	booster = "spin",
+}
 
 function MachineModel.getDef(machineType: string)
 	return Config.Machines[machineType]
 end
 
--- Returns a fresh Model. The caller parents it.
+-- Adds the tags and attributes the client animator reads.
+local function decorate(model: Model, machineType: string, accent: Color3)
+	model:SetAttribute("Running", false)
+	model:SetAttribute("Ghost", false)
+	model:SetAttribute("Motion", MOTION[machineType] or "slide")
+	model:SetAttribute("Accent", accent)
+	pcall(function()
+		CollectionService:AddTag(model, TAG_MACHINE)
+	end)
+end
+
+-- Returns a fresh Model with its base bottom at y = 0. The caller parents it.
 function MachineModel.build(machineType: string, cframe: CFrame, level: number?): Model?
 	local builder = builders[machineType]
 	local def = Config.Machines[machineType]
@@ -4240,10 +4660,11 @@ function MachineModel.build(machineType: string, cframe: CFrame, level: number?)
 	model:PivotTo(cframe)
 
 	MachineModel.setLevel(model, level or 1)
+	decorate(model, machineType, Palette[def.color] or Palette.Gold)
 	return model
 end
 
--- Updates the little "Lv N" plate. Also grows the neon accent a little.
+-- Updates the little "Lv N" plate.
 function MachineModel.setLevel(model: Model, level: number)
 	local plate = model:FindFirstChild("LevelPlate")
 	local gui = plate and plate:FindFirstChild("LevelGui")
@@ -4260,6 +4681,10 @@ function MachineModel.makeGhost(machineType: string, cframe: CFrame): Model?
 	if not model then
 		return nil
 	end
+	pcall(function()
+		CollectionService:RemoveTag(model, TAG_MACHINE)
+	end)
+	model:SetAttribute("Ghost", true)
 	for _, descendant in ipairs(model:GetDescendants()) do
 		if descendant:IsA("BasePart") then
 			descendant.CanCollide = false
@@ -4276,7 +4701,7 @@ return MachineModel
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="12">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[--[[
@@ -4361,7 +4786,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="13">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Util</string>
           <string name="Source"><![CDATA[--[[
@@ -4510,15 +4935,15 @@ return Util
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="14">
+  <Item class="ServerScriptService" referent="19">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="15">
+    <Item class="Folder" referent="20">
       <Properties>
         <string name="Name">PixelFactoryTycoon</string>
       </Properties>
-      <Item class="Script" referent="16">
+      <Item class="Script" referent="21">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -4736,11 +5161,11 @@ print(string.format("[PFT] Pixel Factory Tycoon %s ready. Plots: %d", Config.Ver
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="17">
+      <Item class="Folder" referent="22">
         <Properties>
           <string name="Name">Services</string>
         </Properties>
-        <Item class="ModuleScript" referent="18">
+        <Item class="ModuleScript" referent="23">
           <Properties>
             <string name="Name">AchievementService</string>
             <string name="Source"><![CDATA[--[[
@@ -4802,7 +5227,7 @@ return AchievementService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="19">
+        <Item class="ModuleScript" referent="24">
           <Properties>
             <string name="Name">DataService</string>
             <string name="Source"><![CDATA[--[[
@@ -5199,7 +5624,7 @@ return DataService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="20">
+        <Item class="ModuleScript" referent="25">
           <Properties>
             <string name="Name">EconomyService</string>
             <string name="Source"><![CDATA[--[[
@@ -5491,7 +5916,7 @@ return EconomyService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="21">
+        <Item class="ModuleScript" referent="26">
           <Properties>
             <string name="Name">LeaderboardService</string>
             <string name="Source"><![CDATA[--[[
@@ -5667,7 +6092,7 @@ return LeaderboardService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="22">
+        <Item class="ModuleScript" referent="27">
           <Properties>
             <string name="Name">MonetizationService</string>
             <string name="Source"><![CDATA[--[[
@@ -5824,7 +6249,7 @@ return MonetizationService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="23">
+        <Item class="ModuleScript" referent="28">
           <Properties>
             <string name="Name">PartService</string>
             <string name="Source"><![CDATA[--[[
@@ -5907,6 +6332,12 @@ local function recyclePart(part: any)
 	end
 end
 
+-- A machine glows and animates while it works. The timestamp is cheap and
+-- allowed the client to switch the light off again on its own.
+local function markRunning(machine: any, seconds: number?)
+	machine.runUntil = os.clock() + (seconds or 1.1)
+end
+
 local function machineMultiplier(machine: any): number
 	local def = machine.def
 	local base = def.multiplier or 2
@@ -5960,6 +6391,7 @@ local function applyMachine(plot: any, part: any, machine: any)
 	if kind == "conveyor" then
 		part.dx, part.dz = dirVector(machine.dir)
 		part.speed = conveyorSpeed(plot, machine)
+		markRunning(machine, 0.8)
 		return
 	end
 
@@ -5970,12 +6402,14 @@ local function applyMachine(plot: any, part: any, machine: any)
 		part.applied[machine.id] = true
 		part.value = part.value * machineMultiplier(machine)
 		part.color = colorIndexFor(part.value)
+		markRunning(machine, 0.9)
 		return
 	end
 
 	if kind == "seller" then
 		local multiplier = 1 + 0.08 * ((machine.level or 1) - 1)
 		sellPart(plot, part, machine, multiplier)
+		markRunning(machine, 0.9)
 		recyclePart(part)
 		return
 	end
@@ -5989,6 +6423,7 @@ local function applyMachine(plot: any, part: any, machine: any)
 			table.insert(machine.queue, { value = part.value, multiplier = multiplier })
 			-- a little sparkle at the silo so the player sees parts being stored
 			pushSaleFx(plot, Vector3.new(part.x, part.y, part.z), 0)
+			markRunning(machine, 1.1)
 			recyclePart(part)
 		end
 		return
@@ -6040,6 +6475,7 @@ local function spawnPart(plot: any, machine: any, dt: number)
 		plot.partCount = (plot.partCount or 0) + 1
 		PartService.globalCount += 1
 		table.insert(plot.parts, part)
+		markRunning(machine, 1.2)
 	end
 end
 
@@ -6208,9 +6644,25 @@ local function buildSnapshot(): { number }
 	return data
 end
 
+local function syncMachineLights()
+	local now = os.clock()
+	for _, plot in pairs(PartService.activePlots) do
+		for _, machine in ipairs(plot.machineList) do
+			local running = (machine.runUntil or 0) > now
+			if machine.running ~= running then
+				machine.running = running
+				if machine.model and machine.model.Parent then
+					machine.model:SetAttribute("Running", running)
+				end
+			end
+		end
+	end
+end
+
 local function flushNetwork()
 	local partsRemote = Remotes.get("PartsSync")
 	partsRemote:FireAllClients(buildSnapshot())
+	syncMachineLights()
 
 	local fxRemote = Remotes.get("FxEvent")
 	for userId, queue in pairs(PartService.saleQueues) do
@@ -6351,7 +6803,7 @@ return PartService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="24">
+        <Item class="ModuleScript" referent="29">
           <Properties>
             <string name="Name">PlotService</string>
             <string name="Source"><![CDATA[--[[
@@ -6980,7 +7432,7 @@ return PlotService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="25">
+        <Item class="ModuleScript" referent="30">
           <Properties>
             <string name="Name">QuestService</string>
             <string name="Source"><![CDATA[--[[
@@ -7111,23 +7563,32 @@ return QuestService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="26">
+        <Item class="ModuleScript" referent="31">
           <Properties>
             <string name="Name">WorldService</string>
             <string name="Source"><![CDATA[--[[
 	WorldService
 	------------
-	Builds the whole factory floor from parts: baseplate, plaza, spawn, six plot
-	pads with build grids, signs, claim prompts and decoration. Everything is
-	anchored and created once at server start, so there is no per-frame cost.
+	Builds the whole factory floor from parts: ground, plaza, spawn, shop house,
+	six plot pads with fences, lamps and a conveyor lane, trees, rocks, hills and
+	a distant skyline. Everything is anchored and created once at server start.
+
+	Lighting lives in default.project.json (Future technology, shadow softness,
+	Atmosphere, Sky, Bloom, ColorCorrection), so nothing here fights Studio.
+
+	Materials do the visual work:
+	  ground  Grass / Ground     path  Cobblestone
+	  plot    Concrete           walls Metal (reflectance 0.1)
+	  belts   Rubber             crates Wood
+	  accents Neon only
 
 	Coordinates: a plot pad has origin at the centre of its walkable top.
-	Cell (1,1) is the pad's -X/-Z corner.
+	Cell (1,1) is the pad's -X/-Z corner. Plot tops sit 2 studs above the ground
+	top (Config.BaseY) on a foundation, so no plot floats.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
-local Lighting = game:GetService("Lighting")
 
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 
@@ -7136,8 +7597,24 @@ local WorldService = {}
 WorldService.plots = {}      -- [index] = plot (official 1..6 plus overflow)
 WorldService.folder = nil    -- Workspace.PixelFactoryWorld
 WorldService.overflowCount = 0
+WorldService.groundTop = Config.BaseY
+WorldService.plotLift = 2    -- foundation height: plot floor = groundTop + lift
 
 local Palette = Config.Palette
+
+local MAT = {
+	Ground = Enum.Material.Grass,
+	GroundRock = Enum.Material.Ground,
+	Concrete = Enum.Material.Concrete,
+	Metal = Enum.Material.Metal,
+	Corroded = Enum.Material.CorrodedMetal,
+	Rubber = Enum.Material.Rubber,
+	Wood = Enum.Material.WoodPlanks,
+	Cobble = Enum.Material.Cobblestone,
+	Slate = Enum.Material.Slate,
+	Neon = Enum.Material.Neon,
+	Brick = Enum.Material.Brick,
+}
 
 local function part(
 	parent: Instance,
@@ -7156,20 +7633,23 @@ local function part(
 	p.CanCollide = true
 	p.CanQuery = false
 	p.CanTouch = false
-	p.CastShadow = false
-	p.Material = material or Enum.Material.SmoothPlastic
+	p.CastShadow = true
+	p.Material = material or MAT.Concrete
 	p.Color = color
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	if shape then
 		p.Shape = shape
 	end
+	if p.Material == MAT.Metal then
+		p.Reflectance = 0.1
+	end
 	p.Parent = parent
 	return p
 end
 
 local function textPanel(parent: Instance, name: string, size: Vector3, cframe: CFrame, text: string, textColor: Color3)
-	local board = part(parent, name, size, cframe, Palette.Ink, Enum.Material.SmoothPlastic)
+	local board = part(parent, name, size, cframe, Color3.fromRGB(46, 34, 22), MAT.Wood)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "Gui"
 	gui.Face = Enum.NormalId.Front
@@ -7189,6 +7669,10 @@ local function textPanel(parent: Instance, name: string, size: Vector3, cframe: 
 	return board, label
 end
 
+local function shade(c: Color3, amount: number): Color3
+	return Color3.new(math.clamp(c.R * amount, 0, 1), math.clamp(c.G * amount, 0, 1), math.clamp(c.B * amount, 0, 1))
+end
+
 local function lerpColor(a: Color3, b: Color3, alpha: number): Color3
 	return Color3.new(
 		a.R + (b.R - a.R) * alpha,
@@ -7197,74 +7681,58 @@ local function lerpColor(a: Color3, b: Color3, alpha: number): Color3
 	)
 end
 
-local function buildLighting()
-	for _, name in ipairs({ "PFT_Atmosphere", "PFT_Bloom", "PFT_Color", "PFT_SunRays" }) do
-		local existing = Lighting:FindFirstChild(name)
-		if existing then
-			existing:Destroy()
-		end
-	end
-
-	local atmosphere = Instance.new("Atmosphere")
-	atmosphere.Name = "PFT_Atmosphere"
-	atmosphere.Density = 0.28
-	atmosphere.Offset = 0.15
-	atmosphere.Color = Color3.fromRGB(199, 210, 224)
-	atmosphere.Decay = Color3.fromRGB(106, 112, 125)
-	atmosphere.Glare = 0.15
-	atmosphere.Haze = 1.2
-	atmosphere.Parent = Lighting
-
-	local bloom = Instance.new("BloomEffect")
-	bloom.Name = "PFT_Bloom"
-	bloom.Intensity = 0.55
-	bloom.Size = 18
-	bloom.Threshold = 1.1
-	bloom.Parent = Lighting
-
-	local color = Instance.new("ColorCorrectionEffect")
-	color.Name = "PFT_Color"
-	color.Brightness = 0.02
-	color.Contrast = 0.12
-	color.Saturation = 0.18
-	color.TintColor = Color3.fromRGB(255, 246, 232)
-	color.Parent = Lighting
-
-	local rays = Instance.new("SunRaysEffect")
-	rays.Name = "PFT_SunRays"
-	rays.Intensity = 0.08
-	rays.Spread = 0.6
-	rays.Parent = Lighting
+local function pointLight(parent: BasePart, color: Color3, range: number, brightness: number)
+	local light = Instance.new("PointLight")
+	light.Name = "LampLight"
+	light.Color = color
+	light.Range = range
+	light.Brightness = brightness
+	light.Shadows = false
+	light.Parent = parent
+	return light
 end
 
-local function buildBaseplate()
+-- ---------------------------------------------------------------------------
+-- Ground, paths, spawn plaza
+-- ---------------------------------------------------------------------------
+local function buildGround()
 	local base = part(
 		WorldService.folder,
-		"Baseplate",
-		Vector3.new(900, 4, 900),
+		"Ground",
+		Vector3.new(900, 8, 900),
 		CFrame.new(0, Config.BaseY - 4, 0),
-		Color3.fromRGB(38, 41, 52),
-		Enum.Material.Slate
+		Color3.fromRGB(74, 96, 58),
+		MAT.Ground
 	)
-	base.CanCollide = true
-	base.Name = "Ground"
+	base.CanQuery = false
 
-	-- chunky tile pattern on the factory floor
-	local tileSize = 50
+	-- chunky grass tiles with two mown shades
 	for x = -4, 4 do
 		for z = -4, 4 do
 			local dist = math.abs(x) + math.abs(z)
-			local shade = (dist % 2 == 0) and Color3.fromRGB(58, 62, 76) or Color3.fromRGB(52, 56, 69)
-			local tile = part(
+			local shade = (dist % 2 == 0) and Color3.fromRGB(92, 122, 70) or Color3.fromRGB(84, 112, 64)
+			part(
 				WorldService.folder,
-				"FloorTile",
-				Vector3.new(tileSize - 0.6, 1, tileSize - 0.6),
-				CFrame.new(x * tileSize, Config.BaseY - 0.5, z * tileSize),
+				"GrassTile",
+				Vector3.new(99, 1, 99),
+				CFrame.new(x * 100, Config.BaseY - 0.5, z * 100),
 				shade,
-				Enum.Material.Slate
+				MAT.Ground
 			)
-			tile.CanQuery = false
 		end
+	end
+
+	-- cobblestone walkway ring around the hub and the two plot rows
+	for _, strip in ipairs({
+		{ Vector3.new(0, 0, 0), Vector3.new(70, 1.1, 26) },
+		{ Vector3.new(0, 0, -46), Vector3.new(200, 1.1, 14) },
+		{ Vector3.new(0, 0, 46), Vector3.new(200, 1.1, 14) },
+		{ Vector3.new(-100, 0, 0), Vector3.new(14, 1.1, 78) },
+		{ Vector3.new(100, 0, 0), Vector3.new(14, 1.1, 78) },
+	}) do
+		local pos = strip[1] :: Vector3
+		local size = strip[2] :: Vector3
+		part(WorldService.folder, "Path", size, CFrame.new(pos.X, Config.BaseY + 0.05, pos.Z), Color3.fromRGB(96, 96, 100), MAT.Cobble)
 	end
 end
 
@@ -7272,61 +7740,58 @@ local function buildSpawn()
 	local plaza = part(
 		WorldService.folder,
 		"SpawnPlaza",
-		Vector3.new(46, 1.2, 46),
-		CFrame.new(0, Config.BaseY - 0.6, 0),
-		Color3.fromRGB(66, 70, 86),
-		Enum.Material.Plastic
+		Vector3.new(58, 1.2, 58),
+		CFrame.new(0, Config.BaseY + 0.1, 0),
+		Color3.fromRGB(112, 110, 108),
+		MAT.Concrete
 	)
 	plaza.CanQuery = false
 
-	-- gold inlay ring (four strips, hard edges)
-	local ringColor = Palette.Gold
 	for _, offset in ipairs({
-		{ Vector3.new(0, 0.06, -21), Vector3.new(42, 0.12, 1.4) },
-		{ Vector3.new(0, 0.06, 21), Vector3.new(42, 0.12, 1.4) },
-		{ Vector3.new(-21, 0.06, 0), Vector3.new(1.4, 0.12, 42) },
-		{ Vector3.new(21, 0.06, 0), Vector3.new(1.4, 0.12, 42) },
+		{ Vector3.new(0, 0.7, -26), Vector3.new(54, 0.16, 1.4) },
+		{ Vector3.new(0, 0.7, 26), Vector3.new(54, 0.16, 1.4) },
+		{ Vector3.new(-26, 0.7, 0), Vector3.new(1.4, 0.16, 54) },
+		{ Vector3.new(26, 0.7, 0), Vector3.new(1.4, 0.16, 54) },
 	}) do
-		local pos = offset[1] :: Vector3
-		local size = offset[2] :: Vector3
-		part(WorldService.folder, "PlazaInlay", size, CFrame.new(pos + Vector3.new(0, Config.BaseY, 0)), ringColor, Enum.Material.Neon)
+		part(WorldService.folder, "PlazaInlay", offset[2], CFrame.new(offset[1]), Palette.Gold, MAT.Neon).CastShadow = false
 	end
 
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "FactorySpawn"
-	spawn.Size = Vector3.new(10, 1, 10)
-	spawn.CFrame = CFrame.new(0, Config.BaseY + 0.5, 0)
+	spawn.Size = Vector3.new(12, 1.2, 12)
+	spawn.CFrame = CFrame.new(0, Config.BaseY + 1.4, 0)
 	spawn.Anchored = true
 	spawn.Neutral = true
 	spawn.Duration = 0
 	spawn.Color = Palette.Teal
-	spawn.Material = Enum.Material.SmoothPlastic
+	spawn.Material = MAT.Metal
+	spawn.Reflectance = 0.05
 	spawn.TopSurface = Enum.SurfaceType.Smooth
 	spawn.CanCollide = true
 	-- keep the spawn directly in Workspace: nested SpawnLocations are not
 	-- reliably picked up by every join path
 	spawn.Parent = Workspace
 
-	-- spawn glow cross
-	part(WorldService.folder, "SpawnGlow", Vector3.new(8, 0.16, 1.2), CFrame.new(0, Config.BaseY + 1.06, 0), Palette.Teal, Enum.Material.Neon)
-	part(WorldService.folder, "SpawnGlow2", Vector3.new(1.2, 0.16, 8), CFrame.new(0, Config.BaseY + 1.06, 0), Palette.Teal, Enum.Material.Neon)
+	part(WorldService.folder, "SpawnGlow", Vector3.new(9, 0.16, 1.4), CFrame.new(0, Config.BaseY + 2.06, 0), Palette.Gold, MAT.Neon).CanCollide = false
+	part(WorldService.folder, "SpawnGlow2", Vector3.new(1.4, 0.16, 9), CFrame.new(0, Config.BaseY + 2.06, 0), Palette.Gold, MAT.Neon).CanCollide = false
 
-	-- welcome sign behind the spawn
-	local signPost = part(WorldService.folder, "SpawnSignPost", Vector3.new(1.2, 12, 1.2), CFrame.new(0, Config.BaseY + 6, -24), Palette.SteelDark, Enum.Material.Metal)
-	signPost.CanCollide = false
-	local board = part(WorldService.folder, "SpawnSign", Vector3.new(26, 8, 1), CFrame.new(0, Config.BaseY + 13, -24), Palette.Ink, Enum.Material.SmoothPlastic)
-	board.CanCollide = false
+	-- welcome arch behind the spawn
+	for i = -1, 1, 2 do
+		part(WorldService.folder, "ArchPost", Vector3.new(2.2, 16, 2.2), CFrame.new(i * 12, Config.BaseY + 8, -34), Color3.fromRGB(70, 72, 82), MAT.Metal)
+	end
+	local sign = part(WorldService.folder, "ArchSign", Vector3.new(28, 7, 1.4), CFrame.new(0, Config.BaseY + 16, -34), Color3.fromRGB(40, 34, 28), MAT.Wood)
+	sign.CanCollide = false
 
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = Enum.NormalId.Front
-	gui.CanvasSize = Vector2.new(1300, 400)
-	gui.LightInfluence = 0
-	gui.Parent = board
+	gui.CanvasSize = Vector2.new(1400, 350)
+	gui.LightInfluence = 0.1
+	gui.Parent = sign
 
 	local title = Instance.new("TextLabel")
 	title.BackgroundTransparency = 1
-	title.Size = UDim2.fromScale(1, 0.55)
-	title.Position = UDim2.fromScale(0, 0.04)
+	title.Size = UDim2.fromScale(1, 0.62)
+	title.Position = UDim2.fromScale(0, 0.02)
 	title.Font = Enum.Font.Arcade
 	title.Text = "PIXEL FACTORY"
 	title.TextColor3 = Palette.Gold
@@ -7336,58 +7801,111 @@ local function buildSpawn()
 	local sub = Instance.new("TextLabel")
 	sub.BackgroundTransparency = 1
 	sub.Size = UDim2.fromScale(1, 0.3)
-	sub.Position = UDim2.fromScale(0, 0.6)
+	sub.Position = UDim2.fromScale(0, 0.64)
 	sub.Font = Enum.Font.Arcade
 	sub.Text = "T Y C O O N"
 	sub.TextColor3 = Palette.Teal
 	sub.TextScaled = true
 	sub.Parent = gui
+end
 
-	-- gold trim blocks on the sign
-	for i = -5, 5, 2 do
-		part(WorldService.folder, "SignTrim", Vector3.new(0.8, 0.8, 0.3), CFrame.new(i * 2.2, Config.BaseY + 9.8, -23.5), Palette.Orange, Enum.Material.Neon).CanCollide = false
+-- ---------------------------------------------------------------------------
+-- Shop house
+-- ---------------------------------------------------------------------------
+local function buildShopHouse()
+	local cx, cz = 0, -62
+	local floorY = Config.BaseY + 0.6
+
+	local house = part(WorldService.folder, "ShopFloor", Vector3.new(30, 1.2, 22), CFrame.new(cx, floorY, cz), Color3.fromRGB(96, 88, 78), MAT.Wood)
+	house.CanQuery = false
+
+	for i = -1, 1, 2 do
+		part(WorldService.folder, "ShopWall", Vector3.new(1.2, 10, 22), CFrame.new(cx + i * 15, floorY + 5, cz), Color3.fromRGB(96, 100, 110), MAT.Metal)
+	end
+	part(WorldService.folder, "ShopBack", Vector3.new(31, 10, 1.2), CFrame.new(cx, floorY + 5, cz - 11), Color3.fromRGB(96, 100, 110), MAT.Metal)
+	part(WorldService.folder, "ShopRoof", Vector3.new(34, 1.2, 26), CFrame.new(cx, floorY + 10.6, cz), Color3.fromRGB(58, 62, 74), MAT.Metal)
+	part(WorldService.folder, "ShopDoor", Vector3.new(7, 8, 0.8), CFrame.new(cx, floorY + 4, cz + 11), Color3.fromRGB(78, 54, 34), MAT.Wood)
+	part(WorldService.folder, "ShopWindow", Vector3.new(6, 3, 0.4), CFrame.new(cx - 9, floorY + 5.5, cz + 11), Palette.Gold, MAT.Neon).CastShadow = false
+	part(WorldService.folder, "ShopWindow2", Vector3.new(6, 3, 0.4), CFrame.new(cx + 9, floorY + 5.5, cz + 11), Palette.Gold, MAT.Neon).CastShadow = false
+	part(WorldService.folder, "ShopStep", Vector3.new(12, 0.5, 4), CFrame.new(cx, Config.BaseY + 0.3, cz + 13), Color3.fromRGB(110, 108, 104), MAT.Concrete)
+
+	local board = part(WorldService.folder, "ShopSign", Vector3.new(22, 4.4, 0.6), CFrame.new(cx, floorY + 9.2, cz + 11.6), Color3.fromRGB(40, 34, 28), MAT.Wood)
+	board.CanCollide = false
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.CanvasSize = Vector2.new(1100, 220)
+	gui.Parent = board
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = Enum.Font.Arcade
+	label.Text = "MACHINE SHOP"
+	label.TextColor3 = Palette.Gold
+	label.TextScaled = true
+	label.Parent = gui
+
+	-- two lamps on the shop front
+	for i = -1, 1, 2 do
+		local post = part(WorldService.folder, "ShopLampPost", Vector3.new(0.5, 6, 0.5), CFrame.new(cx + i * 12, floorY + 3, cz + 12), Palette.SteelDark, MAT.Metal)
+		local head = part(WorldService.folder, "ShopLamp", Vector3.new(1.1, 0.9, 1.1), CFrame.new(cx + i * 12, floorY + 6.2, cz + 12), Palette.Gold, MAT.Neon)
+		head.CastShadow = false
+		pointLight(post, Color3.fromRGB(255, 216, 140), 20, 0.7)
 	end
 end
 
-local function buildDecor()
-	-- boundary walls made of chunky blocks
-	for _, side in ipairs({ -1, 1 }) do
-		for i = -4, 4 do
-			local wall = part(
-				WorldService.folder,
-				"Wall",
-				Vector3.new(24, 14, 2),
-				CFrame.new(i * 25, Config.BaseY + 7, side * 240),
-				Color3.fromRGB(44, 47, 60),
-				Enum.Material.Slate
-			)
-			wall.CanCollide = true
-			if i % 2 == 0 then
-				part(
-					WorldService.folder,
-					"WallLight",
-					Vector3.new(2, 0.6, 0.4),
-					CFrame.new(i * 25, Config.BaseY + 12, side * 238.8),
-					Palette.Orange,
-					Enum.Material.Neon
-				).CanCollide = false
-			end
-		end
-	end
-	for _, side in ipairs({ -1, 1 }) do
-		for i = -4, 4 do
-			part(
-				WorldService.folder,
-				"Wall",
-				Vector3.new(2, 14, 24),
-				CFrame.new(side * 240, Config.BaseY + 7, i * 25),
-				Color3.fromRGB(44, 47, 60),
-				Enum.Material.Slate
-			)
-		end
+-- ---------------------------------------------------------------------------
+-- Trees, rocks, hills, skyline, stacks
+-- ---------------------------------------------------------------------------
+local function buildNature()
+	local treeSpots = {
+		Vector3.new(-60, 0, -100), Vector3.new(60, 0, -100),
+		Vector3.new(-60, 0, 100), Vector3.new(60, 0, 100),
+		Vector3.new(-150, 0, -40), Vector3.new(150, 0, -40),
+		Vector3.new(-150, 0, 40), Vector3.new(150, 0, 40),
+		Vector3.new(-30, 0, 120), Vector3.new(30, 0, 120),
+	}
+	for i, spot in ipairs(treeSpots) do
+		local height = 9 + (i % 3) * 3
+		part(WorldService.folder, "TreeTrunk", Vector3.new(1.4, height, 1.4), CFrame.new(spot.X, Config.BaseY + height / 2, spot.Z), Color3.fromRGB(84, 58, 34), MAT.Wood)
+		part(WorldService.folder, "LeavesA", Vector3.new(14, 5, 14), CFrame.new(spot.X, Config.BaseY + height + 1.5, spot.Z), Color3.fromRGB(58, 118, 52), MAT.Grass)
+		part(WorldService.folder, "LeavesB", Vector3.new(9, 5, 9), CFrame.new(spot.X, Config.BaseY + height + 5, spot.Z), Color3.fromRGB(70, 134, 62), MAT.Grass)
 	end
 
-	-- smokestacks in the four corners
+	local rockSpots = {
+		Vector3.new(-95, 0, -60), Vector3.new(95, 0, 60), Vector3.new(-120, 0, 70),
+		Vector3.new(120, 0, -70), Vector3.new(-35, 0, -118), Vector3.new(35, 0, 118),
+	}
+	for i, spot in ipairs(rockSpots) do
+		local s = 5 + (i % 3) * 2
+		part(WorldService.folder, "Rock", Vector3.new(s, s * 0.7, s * 1.2), CFrame.new(spot.X, Config.BaseY + s * 0.3, spot.Z), Color3.fromRGB(96, 98, 104), MAT.Slate, Enum.PartType.Ball)
+	end
+
+	-- distant hills: big low blocks so the horizon is never empty
+	for i, spot in ipairs({
+		Vector3.new(-320, 0, -260), Vector3.new(0, 0, -360), Vector3.new(320, 0, -260),
+		Vector3.new(-360, 0, 120), Vector3.new(360, 0, 120), Vector3.new(0, 0, 360),
+	}) do
+		local h = 70 + (i % 3) * 30
+		part(WorldService.folder, "Hill", Vector3.new(260, h, 160), CFrame.new(spot.X, Config.BaseY + h / 2 - 6, spot.Z), Color3.fromRGB(72, 96, 68), MAT.Grass)
+	end
+
+	-- far skyline: flat metal towers in the haze
+	for i = -6, 6 do
+		if i ~= 0 then
+			local h = 40 + ((i * 37) % 90)
+			part(
+				WorldService.folder,
+				"SkylineTower",
+				Vector3.new(26, h, 26),
+				CFrame.new(i * 46, Config.BaseY + h / 2, -560),
+				Color3.fromRGB(96, 106, 122),
+				MAT.Metal
+			)
+		end
+	end
+end
+
+local function buildStacks()
 	for _, corner in ipairs({
 		Vector3.new(-190, 0, -190),
 		Vector3.new(190, 0, -190),
@@ -7395,13 +7913,11 @@ local function buildDecor()
 		Vector3.new(190, 0, 190),
 	}) do
 		local x, z = corner.X, corner.Z
-		part(WorldService.folder, "StackBase", Vector3.new(16, 4, 16), CFrame.new(x, Config.BaseY + 2, z), Palette.SteelDark, Enum.Material.Metal)
-		part(WorldService.folder, "Stack", Vector3.new(9, 40, 9), CFrame.new(x, Config.BaseY + 24, z), Color3.fromRGB(96, 100, 112), Enum.Material.Metal)
-		part(WorldService.folder, "StackBand", Vector3.new(10, 1.5, 10), CFrame.new(x, Config.BaseY + 16, z), Palette.Orange, Enum.Material.Neon)
-		part(WorldService.folder, "StackBand2", Vector3.new(10, 1.5, 10), CFrame.new(x, Config.BaseY + 30, z), Palette.Teal, Enum.Material.Neon)
-		part(WorldService.folder, "StackTop", Vector3.new(11, 1.5, 11), CFrame.new(x, Config.BaseY + 44, z), Palette.SteelLight, Enum.Material.Metal)
-
-		-- pixel smoke cubes, static so they cost nothing
+		part(WorldService.folder, "StackBase", Vector3.new(16, 4, 16), CFrame.new(x, Config.BaseY + 2, z), Palette.SteelDark, MAT.Metal)
+		part(WorldService.folder, "Stack", Vector3.new(9, 40, 9), CFrame.new(x, Config.BaseY + 24, z), Color3.fromRGB(126, 112, 104), MAT.Brick)
+		part(WorldService.folder, "StackBand", Vector3.new(10, 1.5, 10), CFrame.new(x, Config.BaseY + 16, z), Palette.Orange, MAT.Neon).CastShadow = false
+		part(WorldService.folder, "StackBand2", Vector3.new(10, 1.5, 10), CFrame.new(x, Config.BaseY + 30, z), Palette.Teal, MAT.Neon).CastShadow = false
+		part(WorldService.folder, "StackTop", Vector3.new(11, 1.5, 11), CFrame.new(x, Config.BaseY + 44, z), Palette.SteelLight, MAT.Metal)
 		for i = 1, 4 do
 			local size = 5 - i * 0.6
 			local smoke = part(
@@ -7410,59 +7926,30 @@ local function buildDecor()
 				Vector3.new(size, size, size),
 				CFrame.new(x + i * 1.8, Config.BaseY + 46 + i * 4.2, z + i * 0.6),
 				Color3.fromRGB(210, 214, 222),
-				Enum.Material.SmoothPlastic
+				MAT.Concrete
 			)
 			smoke.CanCollide = false
-			smoke.CanQuery = false
-			smoke.Transparency = 0.35 + i * 0.12
-		end
-	end
-
-	-- cargo crates between the plot rows
-	local crateSpots = {
-		Vector3.new(-70, 0, 0), Vector3.new(70, 0, 0),
-		Vector3.new(-60, 0, 45), Vector3.new(60, 0, -45),
-		Vector3.new(-150, 0, 0), Vector3.new(150, 0, 0),
-	}
-	for i, spot in ipairs(crateSpots) do
-		local color = (i % 3 == 0 and Palette.Teal) or (i % 3 == 1 and Palette.Orange or Palette.Gold)
-		part(WorldService.folder, "Crate", Vector3.new(7, 7, 7), CFrame.new(spot.X, Config.BaseY + 3.5, spot.Z), Palette.SteelDark, Enum.Material.WoodPlanks)
-		part(WorldService.folder, "CrateTrim", Vector3.new(7.4, 0.8, 7.4), CFrame.new(spot.X, Config.BaseY + 6.9, spot.Z), color, Enum.Material.Neon)
-		part(WorldService.folder, "CrateSmall", Vector3.new(4, 4, 4), CFrame.new(spot.X + 5, Config.BaseY + 2, spot.Z + 3), Palette.SteelLight, Enum.Material.WoodPlanks)
-	end
-
-	-- lamp posts along the mid walkway
-	for i = -3, 3 do
-		if i ~= 0 then
-			local x = i * 30
-			part(WorldService.folder, "LampPost", Vector3.new(0.7, 11, 0.7), CFrame.new(x, Config.BaseY + 5.5, 0), Palette.SteelDark, Enum.Material.Metal)
-			part(WorldService.folder, "LampHead", Vector3.new(2.2, 0.7, 2.2), CFrame.new(x, Config.BaseY + 11.2, 0), Palette.Gold, Enum.Material.Neon)
-		end
-	end
-
-	-- conveyor belt running through the plaza (decoration only)
-	for i = -4, 4 do
-		part(
-			WorldService.folder,
-			"DecorBelt",
-			Vector3.new(8, 0.8, 6),
-			CFrame.new(i * 8, Config.BaseY + 0.4, 26),
-			Palette.SteelDark,
-			Enum.Material.Metal
-		)
-		if i % 2 == 0 then
-			part(
-				WorldService.folder,
-				"DecorBeltStripe",
-				Vector3.new(7, 0.12, 1),
-				CFrame.new(i * 8, Config.BaseY + 0.85, 26),
-				Palette.Gold,
-				Enum.Material.Neon
-			).CanCollide = false
+			smoke.Transparency = 0.4 + i * 0.12
 		end
 	end
 end
 
+local function buildCrates()
+	local crateSpots = {
+		Vector3.new(-70, 0, 0), Vector3.new(70, 0, 0),
+		Vector3.new(-60, 0, 45), Vector3.new(60, 0, -45),
+	}
+	for i, spot in ipairs(crateSpots) do
+		local accent = (i % 3 == 0 and Palette.Teal) or (i % 3 == 1 and Palette.Orange or Palette.Gold)
+		part(WorldService.folder, "Crate", Vector3.new(7, 7, 7), CFrame.new(spot.X, Config.BaseY + 3.5, spot.Z), Color3.fromRGB(122, 88, 52), MAT.Wood)
+		part(WorldService.folder, "CrateTrim", Vector3.new(7.4, 0.8, 7.4), CFrame.new(spot.X, Config.BaseY + 6.9, spot.Z), accent, MAT.Neon).CastShadow = false
+		part(WorldService.folder, "CrateSmall", Vector3.new(4, 4, 4), CFrame.new(spot.X + 5, Config.BaseY + 2, spot.Z + 3), Color3.fromRGB(138, 100, 60), MAT.Wood)
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- Plots
+-- ---------------------------------------------------------------------------
 -- Creates one plot pad + its plot table. `tier` is 1..6, `slot` is unique.
 function WorldService.createPlot(slot: number, tier: number, position: Vector3, isOverflow: boolean)
 	local def = Config.Plots[tier] or Config.Plots[1]
@@ -7470,81 +7957,126 @@ function WorldService.createPlot(slot: number, tier: number, position: Vector3, 
 	local cell = Config.CellSize
 	local size = grid * cell
 	local tint = Palette[def.tint] or Palette.Steel
-	local origin = Vector3.new(position.X, Config.BaseY, position.Z)
+	local origin = Vector3.new(position.X, Config.BaseY + WorldService.plotLift, position.Z)
 
 	local model = Instance.new("Model")
 	model.Name = string.format("Plot_%02d_%s", slot, def.name)
 	model.Parent = WorldService.folder
 
-	-- foundation
+	-- concrete foundation: bottom sits exactly on the ground top
 	local foundation = part(
 		model,
 		"Foundation",
-		Vector3.new(size + 4, 3, size + 4),
-		CFrame.new(origin.X, origin.Y - 1.5, origin.Z),
-		Color3.fromRGB(46, 48, 60),
-		Enum.Material.Slate
+		Vector3.new(size + 6, WorldService.plotLift, size + 6),
+		CFrame.new(origin.X, origin.Y - WorldService.plotLift / 2, origin.Z),
+		Color3.fromRGB(112, 112, 116),
+		MAT.Concrete
 	)
 	foundation.CanCollide = true
 
-	-- walkable floor
-	local floorColor = lerpColor(Palette.PanelLight, tint, 0.22)
+	-- walkable concrete floor
 	local floor = part(
 		model,
 		"Floor",
 		Vector3.new(size + 2, 0.6, size + 2),
 		CFrame.new(origin.X, origin.Y - 0.3, origin.Z),
-		floorColor,
-		Enum.Material.SmoothPlastic
+		lerpColor(Color3.fromRGB(150, 150, 154), tint, 0.18),
+		MAT.Concrete
 	)
 	floor.CanQuery = false
 
-	-- neon border
+	-- painted border (metal strips, one neon edge each)
 	for _, strip in ipairs({
-		{ Vector3.new(size + 3, 0.35, 1), Vector3.new(0, 0.15, -(size / 2 + 1)) },
-		{ Vector3.new(size + 3, 0.35, 1), Vector3.new(0, 0.15, size / 2 + 1) },
-		{ Vector3.new(1, 0.35, size + 3), Vector3.new(-(size / 2 + 1), 0.15, 0) },
-		{ Vector3.new(1, 0.35, size + 3), Vector3.new(size / 2 + 1, 0.15, 0) },
+		{ Vector3.new(size + 3, 0.3, 1), Vector3.new(0, 0.15, -(size / 2 + 1)) },
+		{ Vector3.new(size + 3, 0.3, 1), Vector3.new(0, 0.15, size / 2 + 1) },
+		{ Vector3.new(1, 0.3, size + 3), Vector3.new(-(size / 2 + 1), 0.15, 0) },
+		{ Vector3.new(1, 0.3, size + 3), Vector3.new(size / 2 + 1, 0.15, 0) },
 	}) do
 		local s = strip[1] :: Vector3
 		local o = strip[2] :: Vector3
-		part(model, "Border", s, CFrame.new(origin + o), tint, Enum.Material.Neon).CanCollide = false
+		part(model, "Border", s, CFrame.new(origin + o), shade(tint, 0.9), MAT.Metal).CanCollide = false
 	end
 
-	-- build grid lines
+	-- grid lines: the marked pads for machines not bought yet
 	for i = 0, grid do
 		local offset = -size / 2 + i * cell
 		part(
 			model,
 			"GridLine",
-			Vector3.new(size, 0.05, 0.12),
-			CFrame.new(origin + Vector3.new(0, 0.04, offset)),
-			Color3.fromRGB(28, 30, 40),
-			Enum.Material.SmoothPlastic
+			Vector3.new(size, 0.06, 0.12),
+			CFrame.new(origin + Vector3.new(0, 0.02, offset)),
+			Color3.fromRGB(70, 70, 76),
+			MAT.Metal
 		).CanCollide = false
 		part(
 			model,
 			"GridLine",
-			Vector3.new(0.12, 0.05, size),
-			CFrame.new(origin + Vector3.new(offset, 0.04, 0)),
-			Color3.fromRGB(28, 30, 40),
-			Enum.Material.SmoothPlastic
+			Vector3.new(0.12, 0.06, size),
+			CFrame.new(origin + Vector3.new(offset, 0.02, 0)),
+			Color3.fromRGB(70, 70, 76),
+			MAT.Metal
 		).CanCollide = false
 	end
 
-	-- corner posts with neon caps
-	for _, sign in ipairs({ { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }) do
-		local px = origin.X + sign[1] * (size / 2 + 1)
-		local pz = origin.Z + sign[2] * (size / 2 + 1)
-		part(model, "CornerPost", Vector3.new(1.2, 4, 1.2), CFrame.new(px, origin.Y + 2, pz), Palette.SteelDark, Enum.Material.Metal)
-		part(model, "CornerLamp", Vector3.new(1.4, 0.6, 1.4), CFrame.new(px, origin.Y + 4.2, pz), tint, Enum.Material.Neon)
+	-- conveyor lane along the middle row: the visible flow line
+	local laneZ = 0
+	local lane = part(
+		model,
+		"ConveyorLane",
+		Vector3.new(size - 1, 0.16, cell * 0.86),
+		CFrame.new(origin + Vector3.new(0, 0.08, laneZ)),
+		Color3.fromRGB(46, 48, 56),
+		MAT.Rubber
+	)
+	lane.CanCollide = false
+	for i = 1, grid, 2 do
+		local x = -size / 2 + (i - 0.5) * cell
+		local roller = part(
+			model,
+			"LaneRoller",
+			Vector3.new(cell * 0.8, 0.2, 0.2),
+			CFrame.new(origin + Vector3.new(x, 0.2, laneZ)),
+			Palette.Steel,
+			MAT.Metal,
+			Enum.PartType.Cylinder
+		)
+		roller.CanCollide = false
+	end
+	part(model, "LaneRailA", Vector3.new(size - 1, 0.2, 0.18), CFrame.new(origin + Vector3.new(0, 0.24, laneZ - cell * 0.46)), Palette.SteelDark, MAT.Metal).CanCollide = false
+	part(model, "LaneRailB", Vector3.new(size - 1, 0.2, 0.18), CFrame.new(origin + Vector3.new(0, 0.24, laneZ + cell * 0.46)), Palette.SteelDark, MAT.Metal).CanCollide = false
+
+	-- low fence with a gap in the middle of the front side
+	local fenceY = origin.Y
+	local half = size / 2 + 1.6
+	for _, side in ipairs({ -1, 1 }) do
+		local posts = { -half, half }
+		for _, px in ipairs(posts) do
+			part(model, "FencePost", Vector3.new(0.8, 3.2, 0.8), CFrame.new(origin.X + px, fenceY + 1.6, origin.Z + side * half), Palette.SteelDark, MAT.Metal)
+		end
+		part(model, "FenceRail", Vector3.new(size + 3, 0.28, 0.28), CFrame.new(origin.X, fenceY + 1.5, origin.Z + side * half), Palette.Steel, MAT.Metal).CanCollide = false
+		part(model, "FenceRail", Vector3.new(size + 3, 0.28, 0.28), CFrame.new(origin.X, fenceY + 2.8, origin.Z + side * half), Palette.Steel, MAT.Metal).CanCollide = false
+		for _, pz in ipairs({ -half, half }) do
+			part(model, "FencePost", Vector3.new(0.8, 3.2, 0.8), CFrame.new(origin.X + side * half, fenceY + 1.6, origin.Z + pz), Palette.SteelDark, MAT.Metal)
+		end
+		part(model, "FenceRail", Vector3.new(0.28, 0.28, size + 3), CFrame.new(origin.X + side * half, fenceY + 1.5, origin.Z), Palette.Steel, MAT.Metal).CanCollide = false
+		part(model, "FenceRail", Vector3.new(0.28, 0.28, size + 3), CFrame.new(origin.X + side * half, fenceY + 2.8, origin.Z), Palette.Steel, MAT.Metal).CanCollide = false
 	end
 
-	-- sign board, facing the middle of the map
-	local signZ = origin.Z + (position.Z < 0 and size / 2 + 3 or -(size / 2 + 3))
+	-- two lamps per plot, the only PointLights on a plot
+	for _, side in ipairs({ -1, 1 }) do
+		local lx = origin.X + side * (size / 2 + 0.6)
+		local lz = origin.Z + (size / 2 + 0.6)
+		part(model, "LampPost", Vector3.new(0.5, 7, 0.5), CFrame.new(lx, fenceY + 3.5, lz), Palette.SteelDark, MAT.Metal)
+		local head = part(model, "LampHead", Vector3.new(1.2, 0.8, 1.2), CFrame.new(lx, fenceY + 7.2, lz), Palette.Gold, MAT.Neon)
+		head.CastShadow = false
+		pointLight(head, Color3.fromRGB(255, 220, 150), 24, 0.8)
+	end
+
+	-- sign with the owner's name, on a wooden board
+	local signZ = origin.Z + (position.Z < 0 and size / 2 + 4 or -(size / 2 + 4))
 	local postHeight = 9
-	part(model, "SignPost", Vector3.new(1, postHeight, 1), CFrame.new(origin.X, origin.Y + postHeight / 2, signZ), Palette.SteelDark, Enum.Material.Metal)
-	local board = part(model, "SignBoard", Vector3.new(16, 5, 0.8), CFrame.new(origin.X, origin.Y + postHeight + 1, signZ), Palette.Ink, Enum.Material.SmoothPlastic)
+	part(model, "SignPost", Vector3.new(0.8, postHeight, 0.8), CFrame.new(origin.X, origin.Y + postHeight / 2, signZ), Palette.SteelDark, MAT.Metal)
+	local board = part(model, "SignBoard", Vector3.new(16, 5, 0.9), CFrame.new(origin.X, origin.Y + postHeight + 1, signZ), Color3.fromRGB(40, 34, 28), MAT.Wood)
 	board.CanCollide = false
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "SignGui"
@@ -7619,14 +8151,12 @@ function WorldService.updatePlotSign(plot: any)
 	end
 	local title = plot.signGui:FindFirstChild("Title")
 	local subtitle = plot.signGui:FindFirstChild("Subtitle")
-	local role = nil
 	if plot.ownerUserId then
-		role = plot.ownerName or "PLAYER"
 		if title then
 			title.Text = plot.def.name:upper()
 		end
 		if subtitle then
-			subtitle.Text = role:upper()
+			subtitle.Text = (plot.ownerName or "PLAYER"):upper()
 			subtitle.TextColor3 = Palette.Gold
 		end
 		plot.prompt.Enabled = false
@@ -7662,7 +8192,6 @@ function WorldService.createOverflowPlot(): any
 	WorldService.overflowCount += 1
 	local slot = Config.MaxPlotTier + WorldService.overflowCount
 	local index = WorldService.overflowCount - 1
-	-- spare pads sit to the left and right of the main rows, clear of the walls
 	local side = (index % 2 == 0) and 1 or -1
 	local row = math.floor(index / 2)
 	local x = side * 195
@@ -7700,15 +8229,39 @@ function WorldService.worldToCell(plot: any, position: Vector3): (number, number
 	return cx, cz, inside
 end
 
+-- Every plot must rest on the ground: its lowest part touches the ground top
+-- (a small tolerance is allowed) and no part is below the ground.
+function WorldService.checkPlots(): (boolean, string)
+	local lowestAllowed = Config.BaseY - 0.05
+	for _, plot in pairs(WorldService.plots) do
+		local lowest = math.huge
+		for _, descendant in ipairs(plot.model:GetDescendants()) do
+			if descendant:IsA("BasePart") then
+				local y = descendant.Position.Y - descendant.Size.Y / 2
+				lowest = math.min(lowest, y)
+			end
+		end
+		if lowest > Config.BaseY + 0.06 then
+			return false, string.format("plot %d floats %.2f studs above the ground", plot.index, lowest - Config.BaseY)
+		end
+		if lowest < lowestAllowed then
+			return false, string.format("plot %d sinks %.2f studs into the ground", plot.index, lowestAllowed - lowest)
+		end
+	end
+	return true, "all plots rest on the ground"
+end
+
 function WorldService.init()
 	WorldService.folder = Instance.new("Folder")
 	WorldService.folder.Name = "PixelFactoryWorld"
 	WorldService.folder.Parent = Workspace
 
-	buildLighting()
-	buildBaseplate()
+	buildGround()
 	buildSpawn()
-	buildDecor()
+	buildShopHouse()
+	buildCrates()
+	buildStacks()
+	buildNature()
 
 	-- official six plots: two rows of three
 	for i, def in ipairs(Config.Plots) do
@@ -7720,9 +8273,11 @@ function WorldService.init()
 		WorldService.updatePlotSign(plot)
 	end
 
-	local terrain = Workspace:FindFirstChildOfClass("Terrain")
-	if terrain then
-		terrain.WaterWaveSize = 0
+	local ok, message = WorldService.checkPlots()
+	if ok then
+		print("[PFT] world check: " .. message)
+	else
+		warn("[PFT] world check FAILED: " .. message)
 	end
 end
 
@@ -7733,39 +8288,39 @@ return WorldService
       </Item>
     </Item>
   </Item>
-  <Item class="ServerStorage" referent="27">
+  <Item class="ServerStorage" referent="32">
     <Properties>
       <string name="Name">ServerStorage</string>
     </Properties>
-    <Item class="Folder" referent="28">
+    <Item class="Folder" referent="33">
       <Properties>
         <string name="Name">PixelFactoryTycoon</string>
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="29">
+  <Item class="StarterGui" referent="34">
     <Properties>
       <string name="Name">StarterGui</string>
     </Properties>
-    <Item class="Folder" referent="30">
+    <Item class="Folder" referent="35">
       <Properties>
         <string name="Name">PixelFactoryTycoon</string>
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="31">
+  <Item class="StarterPlayer" referent="36">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="32">
+    <Item class="StarterPlayerScripts" referent="37">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="33">
+      <Item class="Folder" referent="38">
         <Properties>
           <string name="Name">PixelFactoryTycoon</string>
         </Properties>
-        <Item class="LocalScript" referent="34">
+        <Item class="LocalScript" referent="39">
           <Properties>
             <string name="Name">ClientMain</string>
             <string name="Source"><![CDATA[--[[
@@ -7787,12 +8342,15 @@ App.init()
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="35">
+  <Item class="Workspace" referent="40">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="FilteringEnabled">true</bool>
       <float name="Gravity">196.2</float>
       <bool name="NeedsPivotMigration">false</bool>
+      <bool name="StreamingEnabled">true</bool>
+      <int name="StreamingMinRadius">512</int>
+      <int name="StreamingTargetRadius">2048</int>
     </Properties>
   </Item>
 </roblox>

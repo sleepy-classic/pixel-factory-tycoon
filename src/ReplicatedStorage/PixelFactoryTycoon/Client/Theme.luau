@@ -153,13 +153,21 @@ function Theme.button(props: { [string]: any }): TextButton
 		end)
 	end
 
-	-- small pixel press effect
-	button.MouseButton1Down:Connect(function()
-		tween(button, TweenInfo.new(0.06), { BackgroundColor3 = (props.color or P.Gold):Lerp(Color3.new(0, 0, 0), 0.12) })
-	end)
-	button.MouseButton1Up:Connect(function()
-		tween(button, TweenInfo.new(0.08), { BackgroundColor3 = props.color or P.Gold })
-	end)
+	-- gold pressed state: darker fill and a 2 px push down, the classic arcade feel
+	local baseColor = props.color or P.Gold
+	local pressedColor = baseColor:Lerp(P.Ink, 0.3)
+	local basePosition = button.Position
+	local function press()
+		button.Position = basePosition + UDim2.fromOffset(0, 2)
+		button.BackgroundColor3 = pressedColor
+	end
+	local function release()
+		button.Position = basePosition
+		button.BackgroundColor3 = baseColor
+	end
+	button.MouseButton1Down:Connect(press)
+	button.MouseButton1Up:Connect(release)
+	button.MouseLeave:Connect(release)
 
 	button.Parent = props.parent
 	return button
@@ -222,6 +230,17 @@ function Theme.scroller(props: { [string]: any }): ScrollingFrame
 
 	scroll.Parent = props.parent
 	return scroll
+end
+
+-- Short squish used when a machine is bought. Under 0.3 s total.
+function Theme.pop(gui: GuiObject)
+	local base = gui.Size
+	local grow = UDim2.new(base.X.Scale, base.X.Offset + 10, base.Y.Scale, base.Y.Offset + 6)
+	local up = TweenService:Create(gui, TweenInfo.new(0.11, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = grow })
+	up:Play()
+	up.Completed:Connect(function()
+		tween(gui, TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = base })
+	end)
 end
 
 function Theme.clear(parent: Instance)

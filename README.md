@@ -8,7 +8,7 @@ permanent coin bonus.
 - No uploaded images, no meshes, no external assets.
 - Place file: `PixelFactoryTycoon.rbxlx` (built by Rojo, see size below in the
   release report).
-- 21 Luau scripts, all commented.
+- 22 Luau scripts, all commented.
 - Server authoritative. The client only asks.
 
 ---
@@ -64,6 +64,7 @@ src/
       Hud.luau                Top bar, bottom bar, 8 panels, toasts, modals
       PlotView.luau           Ghost preview, tap-to-place, selection, gamepad
       PartView.luau           Pooled part renderer + gold popups and sparks
+      MachineView.luau        Machine motion and glow lights, client side
   ServerScriptService/
     Main.server.luau          Boot, join/leave, validated + rate limited remotes
     Services/
@@ -91,7 +92,7 @@ ReplicatedStorage
     ├── Util (ModuleScript)
     ├── Remotes (ModuleScript)
     ├── MachineModel (ModuleScript)
-    └── Client (Folder) → App, Signal, Theme, Hud, PlotView, PartView
+    └── Client (Folder) → App, Signal, Theme, Hud, PlotView, PartView, MachineView
 ServerScriptService
 └── PixelFactoryTycoon (Folder)
     ├── Main (Script)
@@ -205,6 +206,53 @@ Products   = { CoinPack = 0 }
 
 ---
 
+## The look
+
+Lighting is baked into `default.project.json`, not left to Studio:
+
+| Setting | Value |
+| --- | --- |
+| Technology | Future |
+| GlobalShadows / ShadowSoftness | true / 0.35 |
+| Brightness / ClockTime | 2 / 14 |
+| ExposureCompensation | 0.15 |
+| Atmosphere | density 0.3, haze 1.2 |
+| Sky | Roblox built-in sky textures |
+| Bloom | 0.5 / 20 / 1.1 |
+| ColorCorrection | saturation 0.08, contrast 0.05 |
+| Workspace | StreamingEnabled, 512 / 2048 studs |
+
+Materials, not flat colours:
+
+- ground `Grass` / `Ground`, paths and plaza `Cobblestone` / `Concrete`
+- plot floor `Concrete`, borders and fences `Metal`
+- walls and machine bodies `Metal` (walls `Reflectance` 0.1)
+- belts `Rubber`, crates `Wood`, pipes `CorrodedMetal`
+- one `Neon` accent per machine, lattice and signage
+
+Every machine repeats the same readable recipe: a `Base` pad on the floor, a
+`Body` with a clear silhouette, one `Moving` part, and one `Glow` part. The
+server turns a machine's `Running` attribute on when it does work; the client
+`MachineView` animates the moving part and lights the glow. Nothing is sent
+over the network for the animation.
+
+Machine part counts (limit 40, checked by `tools/runtime-check.py`):
+
+| Machine | Parts | Machine | Parts |
+| --- | --- | --- | --- |
+| Conveyor | 15 | Furnace | 13 |
+| Dropper | 15 | Washer | 13 |
+| Seller | 14 | Painter | 16 |
+| Auto-Collector | 13 | Upgrader x5 | 13 |
+| Storage Silo | 14 | Booster | 13 |
+| Upgrader x2 | 12 | Upgrader x10 | 13 |
+| Premium Dropper | 14 | | |
+
+World budget: the starting world is 571 parts and 14 PointLights (plot lamps
+and the shop front). The part renderer caps live parts at 600.
+
+---
+
 ## Technical notes
 
 - **Server authority.** Buying, upgrading, removing, claiming plots, rebirths,
@@ -302,12 +350,20 @@ Monetization
 
 ```bash
 ./tools/get-rojo.sh
+./tools/get-luau.sh
 ./tools/rojo build default.project.json -o PixelFactoryTycoon.rbxlx
 python3 tools/check-place.py PixelFactoryTycoon.rbxlx
+python3 tools/runtime-check.py
 ```
 
 `check-place.py` fails if the file is under 100 KB, a service is missing, any
-script has an empty `Source`, or placeholder text exists.
+script has an empty `Source`, placeholder text exists, the lighting settings or
+effects are missing, or StreamingEnabled is off.
+
+`runtime-check.py` runs the real model and world builders in the Luau
+interpreter with small Roblox stubs. It fails if a machine model reaches 40
+parts, if a machine base floats, if a plot does not rest on the ground, if the
+starting world reaches 6,000 parts, or if there are 30 or more PointLights.
 
 ## Known limits
 

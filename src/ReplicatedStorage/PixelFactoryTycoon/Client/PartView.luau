@@ -23,6 +23,10 @@ local Theme = require(script.Parent.Theme)
 
 local PartView = {}
 
+-- Hooks set by App: coin fly to the counter and the buy pop.
+PartView.onCoinFly = nil
+PartView.onBuild = nil
+
 local STRIDE = 6
 local MAX_PARTS = 420
 local MAX_POPUPS = 14
@@ -249,10 +253,16 @@ local function onFx(event: any)
 			if sale.v and sale.v > 0 then
 				coinPopup(position, sale.v)
 				sparkBurst(position, Config.Palette.Gold, 2)
+				if count <= 2 and PartView.onCoinFly then
+					PartView.onCoinFly(position)
+				end
 			else
 				sparkBurst(position, Config.Palette.Teal, 2)
 			end
 		end
+	end
+	if event.kind == "build" and PartView.onBuild then
+		PartView.onBuild(event)
 	end
 end
 

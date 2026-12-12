@@ -16,6 +16,7 @@ local Signal = require(script.Parent.Signal)
 local Hud = require(script.Parent.Hud)
 local PartView = require(script.Parent.PartView)
 local PlotView = require(script.Parent.PlotView)
+local MachineView = require(script.Parent.MachineView)
 
 local App = {}
 
@@ -227,6 +228,11 @@ function App.init()
 	Hud.init(App)
 	PartView.init(App.remotes)
 	PlotView.init(App)
+	MachineView.init()
+
+	-- Sell coins fly to the counter; a bought machine pops the coin card.
+	PartView.onCoinFly = Hud.flyCoin
+	PartView.onBuild = Hud.popBuy
 
 	App.remotes.StateSync.OnClientEvent:Connect(applyState)
 	App.remotes.PlotSync.OnClientEvent:Connect(applyPlot)

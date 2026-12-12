@@ -39,20 +39,69 @@
       "$className": "Workspace",
       "$properties": {
         "Gravity": 196.2,
-        "FilteringEnabled": true
+        "FilteringEnabled": true,
+        "StreamingEnabled": true,
+        "StreamingMinRadius": 512,
+        "StreamingTargetRadius": 2048
       }
     },
     "Lighting": {
       "$className": "Lighting",
       "$properties": {
         "Technology": "Future",
+        "GlobalShadows": true,
+        "ShadowSoftness": 0.35,
+        "Brightness": 2,
+        "ClockTime": 14,
+        "ExposureCompensation": 0.15,
         "Ambient": [0.352941, 0.360784, 0.407843],
         "OutdoorAmbient": [0.501961, 0.541176, 0.596078],
-        "Brightness": 2.2,
-        "ClockTime": 14.5,
-        "GlobalShadows": true,
         "EnvironmentDiffuseScale": 0.35,
         "EnvironmentSpecularScale": 0.5
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.3,
+          "Haze": 1.2,
+          "Glare": 0.12,
+          "Offset": 0.2,
+          "Color": [0.780392, 0.823529, 0.878431],
+          "Decay": [0.415686, 0.439216, 0.490196]
+        }
+      },
+      "Sky": {
+        "$className": "Sky",
+        "$properties": {
+          "SkyboxBk": "rbxasset://textures/sky/sky512_bk.tex",
+          "SkyboxDn": "rbxasset://textures/sky/sky512_dn.tex",
+          "SkyboxFt": "rbxasset://textures/sky/sky512_ft.tex",
+          "SkyboxLf": "rbxasset://textures/sky/sky512_lf.tex",
+          "SkyboxRt": "rbxasset://textures/sky/sky512_rt.tex",
+          "SkyboxUp": "rbxasset://textures/sky/sky512_up.tex",
+          "StarCount": 3000,
+          "SunAngularSize": 21,
+          "MoonAngularSize": 11
+        }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.5,
+          "Size": 20,
+          "Threshold": 1.1,
+          "Enabled": true
+        }
+      },
+      "ColorCorrection": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Saturation": 0.08,
+          "Contrast": 0.05,
+          "Brightness": 0.01,
+          "TintColor": [1, 0.980392, 0.941176],
+          "Enabled": true
+        }
       }
     }
   }

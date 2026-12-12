@@ -72,6 +72,66 @@ def main() -> int:
     walk(root, [])
 
     ok = True
+
+    # Visual setup that must be baked into the place, not left to Studio.
+    def service_item(class_name):
+        for item in root.findall("Item"):
+            if item.get("class") == class_name:
+                return item
+        return None
+
+    def prop(item, kind, name):
+        if item is None:
+            return None
+        node = item.find(f"Properties/{kind}[@name='{name}']")
+        return node.text if node is not None else None
+
+    def number(item, name):
+        value = prop(item, "float", name)
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+
+    lighting = service_item("Lighting")
+    workspace = service_item("Workspace")
+    wants = {
+        "Brightness": 2.0,
+        "ClockTime": 14.0,
+        "ShadowSoftness": 0.35,
+        "ExposureCompensation": 0.15,
+    }
+    bad = []
+    for name, expected in wants.items():
+        value = number(lighting, name)
+        if value is None or abs(value - expected) > 0.001:
+            bad.append(f"{name}={value} (want {expected})")
+    # Rojo writes Enum.Technology.Future as its numeric token value (4).
+    technology = prop(lighting, "token", "Technology")
+    if technology not in ("4", "Future"):
+        bad.append(f"Technology={technology} (want Future)")
+    if prop(lighting, "bool", "GlobalShadows") != "true":
+        bad.append("GlobalShadows is not true")
+
+    effect_classes = {
+        child.get("class") for child in (lighting.findall("Item") if lighting is not None else [])
+    }
+    for class_name in ("Atmosphere", "Sky", "BloomEffect", "ColorCorrectionEffect"):
+        if class_name not in effect_classes:
+            bad.append(f"missing Lighting.{class_name}")
+
+    if prop(workspace, "bool", "StreamingEnabled") != "true":
+        bad.append("Workspace.StreamingEnabled is not true")
+
+    if bad:
+        print("FAIL: lighting / streaming:")
+        for entry in bad:
+            print("  -", entry)
+        ok = False
+    else:
+        print("lighting: OK (Future, shadows 0.35, Atmosphere, Sky, Bloom, ColorCorrection)")
+        print("streaming: OK (StreamingEnabled = true)")
+
     missing = [s for s in EXPECTED_SERVICES if s not in services]
     if missing:
         print("FAIL: missing services:", ", ".join(missing))

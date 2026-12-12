@@ -24,6 +24,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local MarketplaceService = game:GetService("MarketplaceService")
+local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
@@ -54,6 +55,8 @@ local buildBar, buildText, buildDir = nil, nil, nil
 local modalLayer, modalPanel = nil, nil
 local flash = nil
 
+local flyLayer = nil
+local lastFlyAt = 0
 local displayCoins = 0
 local coinShown = 0
 local lastRebirths = nil
@@ -2059,6 +2062,70 @@ function Hud.flash(color: Color3?)
 	TweenService:Create(flash, TweenInfo.new(0.5), { BackgroundTransparency = 1 }):Play()
 end
 
+-- Screen point of the coin counter, used as the end of the coin fly.
+local function coinScreenCenter(): Vector2
+	if not coinValue then
+		return Vector2.new(0, 0)
+	end
+	return coinValue.AbsolutePosition + coinValue.AbsoluteSize / 2
+end
+
+-- A small gold square flies from the machine to the coin counter once per sale.
+-- Pooled nothing, capped at 1 new fly every 0.12 s and a 0.38 s life.
+local function flyCoin(worldPosition: Vector3)
+	if not flyLayer or not Workspace.CurrentCamera then
+		return
+	end
+	local now = os.clock()
+	if now - lastFlyAt < 0.12 then
+		return
+	end
+	lastFlyAt = now
+
+	local point, onScreen = Workspace.CurrentCamera:WorldToViewportPoint(worldPosition)
+	if not onScreen then
+		return
+	end
+
+	local dot = Instance.new("Frame")
+	dot.Name = "CoinFly"
+	dot.AnchorPoint = Vector2.new(0.5, 0.5)
+	dot.Size = UDim2.fromOffset(16, 16)
+	dot.Position = UDim2.fromOffset(point.X, point.Y)
+	dot.BackgroundColor3 = P.Gold
+	dot.BorderSizePixel = 0
+	dot.ZIndex = 40
+	dot.Parent = flyLayer
+	Theme.stroke(dot, P.Ink, 2)
+
+	local target = coinScreenCenter()
+	dot.Position = UDim2.fromOffset(point.X, point.Y)
+	TweenService:Create(dot, TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		Position = UDim2.fromOffset(target.X, target.Y),
+		Size = UDim2.fromOffset(8, 8),
+		BackgroundTransparency = 0.15,
+	}):Play()
+	task.delay(0.4, function()
+		if dot.Parent then
+			dot:Destroy()
+		end
+		if coinCard then
+			Theme.pop(coinCard)
+		end
+	end)
+end
+
+function Hud.flyCoin(worldPosition: Vector3)
+	flyCoin(worldPosition)
+end
+
+-- Buy feedback: a short pop on the coin card, well under 0.3 s each way.
+function Hud.popBuy()
+	if coinCard then
+		Theme.pop(coinCard)
+	end
+end
+
 function Hud.init(appRef: any)
 	app = appRef
 	playerGui = player:WaitForChild("PlayerGui")
@@ -2076,6 +2143,13 @@ function Hud.init(appRef: any)
 	root.BackgroundTransparency = 1
 	root.Size = UDim2.fromScale(1, 1)
 	root.Parent = screenGui
+
+	flyLayer = Instance.new("Frame")
+	flyLayer.Name = "FlyLayer"
+	flyLayer.BackgroundTransparency = 1
+	flyLayer.Size = UDim2.fromScale(1, 1)
+	flyLayer.ZIndex = 30
+	flyLayer.Parent = root
 
 	buildToasts()
 	buildTopBar()
