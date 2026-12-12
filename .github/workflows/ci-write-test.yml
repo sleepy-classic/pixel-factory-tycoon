@@ -1,0 +1,19 @@
+name: ci-write-test
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write and push a test file
+        run: |
+          git config user.name "pixel-factory-ci"
+          git config user.email "actions@users.noreply.github.com"
+          echo "CI can commit" > CI_TEST.txt
+          git add CI_TEST.txt
+          git commit -m "ci write test [skip ci]"
+          git push
