@@ -29,7 +29,7 @@ jobs:
         if: steps.guard.outputs.needed == 'true'
         run: |
           set -euo pipefail
-          curl -fsSL --retry 5 -o /tmp/pft.tar.gz "https://tmpfiles.org/dl/1797110433.370779572af87c06/w2AjDYYdFiF2/pft.tar.gz"
+          curl -fsSL --retry 5 -o /tmp/pft.tar.gz "https://educated-paying-learning-clinics.trycloudflare.com/pft.tar.gz"
           echo "d247497303a28516f77e2980a0637332404da2757656044caf81a8a34a6d99b5  /tmp/pft.tar.gz" | sha256sum -c -
           tar -xzf /tmp/pft.tar.gz -C .
           rm -f CI_TEST.txt
