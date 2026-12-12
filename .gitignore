@@ -8,3 +8,4 @@ tools/rojo.zip
 .DS_Store
 tools/luau/
 tools/luau.zip
+tools/.runtime-check.luau
