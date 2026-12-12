@@ -214,8 +214,17 @@ local function onState(state)
 end
 
 local function buildUi()
-	gui = Instance.new("ScreenGui")
-	gui.Name = "PixelFactoryTutorial"
+	-- StarterGui holds this ScreenGui, so it exists in the built place and in
+	-- PlayerGui before this code runs. Reuse it; create one only as a fallback.
+	local playerGui = player:WaitForChild("PlayerGui")
+	local existing = playerGui:FindFirstChild("PixelFactoryTutorial")
+	if existing and existing:IsA("ScreenGui") then
+		gui = existing
+	else
+		gui = Instance.new("ScreenGui")
+		gui.Name = "PixelFactoryTutorial"
+		gui.Parent = playerGui
+	end
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = false
 	gui.DisplayOrder = 30
@@ -224,7 +233,6 @@ local function buildUi()
 		gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 		gui.ClipToDeviceSafeArea = true
 	end)
-	gui.Parent = player:WaitForChild("PlayerGui")
 
 	overlay = Instance.new("Frame")
 	overlay.Name = "TutorialOverlay"

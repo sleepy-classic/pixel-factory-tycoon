@@ -264,6 +264,7 @@ def main() -> int:
     config = read("src/ReplicatedStorage/PixelFactoryTycoon/Config.luau")
     machines = read("src/ReplicatedStorage/PixelFactoryTycoon/MachineModel.luau")
     world = read("src/ServerScriptService/Services/WorldService.luau")
+    layout = read("src/ReplicatedStorage/PixelFactoryTycoon/Client/LayoutCheck.luau")
 
     body = f"""
 local Config = (function()
@@ -279,6 +280,10 @@ __PFT_MACHINE = MachineModel
 
 local WorldService = (function()
 {world}
+end)()
+
+local LayoutCheck = (function()
+{layout}
 end)()
 
 -- ---------------------------------------------------------------------------
@@ -341,6 +346,21 @@ if worldParts >= 6000 then
 end
 if lights >= 30 then
 	print("FAIL: more than 30 PointLights")
+	failed = true
+end
+
+-- ---------------------------------------------------------------------------
+print("== layout rule ==")
+local low = LayoutCheck.verdict(0, 392, 739)
+local high = LayoutCheck.verdict(57, 392, 739)
+print("0 objects:  " .. low)
+print("57 objects: " .. high)
+if not string.find(low, "FAIL: only 0 objects - HUD missing or not built", 1, true) then
+	print("FAIL: the low count rule did not fail")
+	failed = true
+end
+if not string.find(high, "PASS: 57 objects inside 392x739", 1, true) then
+	print("FAIL: the normal rule did not pass")
 	failed = true
 end
 

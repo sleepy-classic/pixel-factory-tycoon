@@ -31,9 +31,7 @@
     },
     "StarterGui": {
       "$className": "StarterGui",
-      "PixelFactoryTycoon": {
-        "$path": "src/StarterGui"
-      }
+      "$path": "src/StarterGui"
     },
     "Workspace": {
       "$className": "Workspace",

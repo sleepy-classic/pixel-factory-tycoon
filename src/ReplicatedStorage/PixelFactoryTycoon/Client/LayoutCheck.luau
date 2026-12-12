@@ -1,20 +1,25 @@
 --[[
 	LayoutCheck
 	-----------
-	Client side proof that the HUD fits the real screen.
+	Client side proof that the HUD fits the real screen and that it exists.
 
-	It waits for a real viewport (both sides above 100, up to 15 s), walks every
-	visible GuiObject and prints one line:
+	It waits for a real viewport (both sides above 100) and for the HUD
+	ScreenGui under PlayerGui with at least one visible child, up to 15 s. Then,
+	about 3 s after join, it prints:
 
-	  [PFT Layout] PASS: <n> objects inside <w>x<h>
+	  [PFT Layout] ScreenGui "PixelFactoryHUD" parent PlayerGui, 41 children
+	  [PFT Layout] skipped 12 scrolling, 4 overlay
+	  [PFT Layout] PASS: 57 objects inside 392x739
 
-	or a FAIL line per object that sits more than 2 px outside its ScreenGui, and
-	per overlapping pair of buttons. It runs once about 3 s after join, then
-	again on every viewport change.
+	or, when fewer than 10 objects are on screen:
 
-	Items inside a ScrollingFrame are clipped by design, so they are not counted
-	as off-screen. Full screen overlays (modal, flash, coin fly, tutorial) are
-	skipped so their intended layering does not count as an overlap.
+	  [PFT Layout] FAIL: only 0 objects - HUD missing or not built
+
+	It also fails per object that is more than 2 px outside its ScreenGui, and
+	per overlapping pair of buttons. It runs again on viewport change, once per
+	viewport. If the HUD never appears:
+
+	  [PFT Layout] HUD not found: Players.LocalPlayer.PlayerGui.PixelFactoryHUD
 ]]
 
 local Players = game:GetService("Players")
@@ -22,6 +27,10 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local LayoutCheck = {}
+
+local HUD_NAME = "PixelFactoryHUD"
+local MIN_OBJECTS = 10
+local MAX_WAIT = 15
 
 local SKIP_NAMES = {
 	ModalLayer = true,
@@ -33,6 +42,8 @@ local SKIP_NAMES = {
 	Block = true,
 	ToastScrim = true,
 }
+
+local lastReported: Vector2? = nil
 
 local function viewportReady(): (boolean, Vector2)
 	local camera = Workspace.CurrentCamera
@@ -65,53 +76,65 @@ local function insideSkipped(object: GuiObject): boolean
 	return false
 end
 
-local function checkScreen(gui: ScreenGui): (number, { string })
+-- Pure verdict, so the rule can be tested without Roblox.
+function LayoutCheck.verdict(count: number, width: number, height: number): string
+	if count < MIN_OBJECTS then
+		return string.format("[PFT Layout] FAIL: only %d objects - HUD missing or not built", count)
+	end
+	return string.format("[PFT Layout] PASS: %d objects inside %dx%d", count, width, height)
+end
+
+local function checkScreen(gui: ScreenGui): (number, { string }, number, number)
 	local bounds = gui.AbsoluteSize
 	local objects = {}
+	local scrolling, overlay = 0, 0
+
 	for _, descendant in ipairs(gui:GetDescendants()) do
 		if descendant:IsA("GuiObject") and descendant.Visible and not SKIP_NAMES[descendant.Name] then
 			local size = descendant.AbsoluteSize
 			if size.X > 0 and size.Y > 0 then
-				table.insert(objects, descendant)
+				if insideScroller(descendant) then
+					scrolling += 1
+				elseif insideSkipped(descendant) then
+					overlay += 1
+				else
+					table.insert(objects, descendant)
+				end
 			end
+		elseif descendant:IsA("GuiObject") and not descendant.Visible then
+			overlay += 1
 		end
 	end
 
 	local problems = {}
-	local checked = 0
 	for _, object in ipairs(objects) do
-		if not insideScroller(object) then
-			checked += 1
-			local pos = object.AbsolutePosition
-			local size = object.AbsoluteSize
-			if
-				pos.X < -2
-				or pos.Y < -2
-				or pos.X + size.X > bounds.X + 2
-				or pos.Y + size.Y > bounds.Y + 2
-			then
-				table.insert(
-					problems,
-					string.format(
-						"off-screen %s at %.0f,%.0f size %.0fx%.0f (screen %.0fx%.0f)",
-						object:GetFullName(),
-						pos.X,
-						pos.Y,
-						size.X,
-						size.Y,
-						bounds.X,
-						bounds.Y
-					)
+		local pos = object.AbsolutePosition
+		local size = object.AbsoluteSize
+		if
+			pos.X < -2
+			or pos.Y < -2
+			or pos.X + size.X > bounds.X + 2
+			or pos.Y + size.Y > bounds.Y + 2
+		then
+			table.insert(
+				problems,
+				string.format(
+					"off-screen %s at %.0f,%.0f size %.0fx%.0f (screen %.0fx%.0f)",
+					object:GetFullName(),
+					pos.X,
+					pos.Y,
+					size.X,
+					size.Y,
+					bounds.X,
+					bounds.Y
 				)
-			end
+			)
 		end
 	end
 
-	-- Buttons must never sit on top of each other. Pairs are only compared
-	-- inside the same ScreenGui and away from the full screen overlays.
 	local buttons = {}
 	for _, object in ipairs(objects) do
-		if object:IsA("GuiButton") and not insideSkipped(object) then
+		if object:IsA("GuiButton") then
 			table.insert(buttons, object)
 		end
 	end
@@ -126,29 +149,82 @@ local function checkScreen(gui: ScreenGui): (number, { string })
 			local overlapY = math.min(ap.Y + as.Y, bp.Y + bs.Y) - math.max(ap.Y, bp.Y)
 			if overlapX > 4 and overlapY > 4 and reported < 8 then
 				reported += 1
-				table.insert(
-					problems,
-					string.format("overlap %s and %s", a:GetFullName(), b:GetFullName())
-				)
+				table.insert(problems, string.format("overlap %s and %s", a:GetFullName(), b:GetFullName()))
 			end
 		end
 	end
 
-	return checked, problems
+	local childCount = #gui:GetChildren()
+	print(string.format('[PFT Layout] ScreenGui "%s" parent %s, %d children', gui.Name, tostring(gui.Parent and gui.Parent.Name), childCount))
+	print(string.format("[PFT Layout] skipped %d scrolling, %d overlay", scrolling, overlay))
+	return #objects, problems, scrolling, overlay
 end
 
-function LayoutCheck.run(reason: string?)
+local function playerGui(): PlayerGui?
+	local player = Players.LocalPlayer
+	if not player then
+		return nil
+	end
+	local gui = player:FindFirstChildOfClass("PlayerGui")
+	if gui then
+		return gui
+	end
+	local ok, found = pcall(function()
+		return player:WaitForChild("PlayerGui", 2)
+	end)
+	return ok and found or nil
+end
+
+local function hudReady(gui: PlayerGui?): boolean
+	if not gui then
+		return false
+	end
+	local hud = gui:FindFirstChild(HUD_NAME)
+	if not hud or not hud:IsA("ScreenGui") or not hud.Enabled then
+		return false
+	end
+	local visible = 0
+	for _, descendant in ipairs(hud:GetDescendants()) do
+		if descendant:IsA("GuiObject") and descendant.Visible then
+			visible += 1
+			if visible > 0 then
+				return true
+			end
+		end
+	end
+	return visible > 0
+end
+
+function LayoutCheck.run(reason: string?, force: boolean?): boolean
 	local ready, viewport = viewportReady()
 	if not ready then
 		print("[PFT Layout] SKIP: no real viewport yet")
 		return false
 	end
 
+	local gui = playerGui()
+	if not gui then
+		print("[PFT Layout] HUD not found: Players.LocalPlayer.PlayerGui")
+		return false
+	end
+
+	local hud = gui:FindFirstChild(HUD_NAME)
+	if not (hud and hud:IsA("ScreenGui")) then
+		print("[PFT Layout] HUD not found: Players.LocalPlayer.PlayerGui." .. HUD_NAME)
+		return false
+	end
+
+	if not force and lastReported and math.abs(lastReported.X - viewport.X) < 1 and math.abs(lastReported.Y - viewport.Y) < 1 then
+		return true
+	end
+	lastReported = viewport
+
+	print(string.format("[PFT Layout] run (%s)", reason or "check"))
 	local checked = 0
 	local problems = {}
-	for _, playerGui in ipairs(Players.LocalPlayer:GetChildren()) do
-		if playerGui:IsA("ScreenGui") and playerGui.Enabled then
-			local count, found = checkScreen(playerGui)
+	for _, screen in ipairs(gui:GetChildren()) do
+		if screen:IsA("ScreenGui") and screen.Enabled then
+			local count, found = checkScreen(screen)
 			checked += count
 			for _, line in ipairs(found) do
 				table.insert(problems, line)
@@ -156,45 +232,51 @@ function LayoutCheck.run(reason: string?)
 		end
 	end
 
-	if #problems == 0 then
-		print(string.format("[PFT Layout] PASS: %d objects inside %dx%d", checked, viewport.X, viewport.Y))
-		return true
-	end
-	print(string.format("[PFT Layout] FAIL: %dx%d (%s)", viewport.X, viewport.Y, reason or "check"))
+	print(LayoutCheck.verdict(checked, viewport.X, viewport.Y))
 	for _, line in ipairs(problems) do
 		print("[PFT Layout]   " .. line)
 	end
-	return false
+	return #problems == 0 and checked >= MIN_OBJECTS
 end
 
 function LayoutCheck.init()
-	-- Print once, about 3 s after the viewport is real.
+	-- Wait for a real viewport and a built HUD.
 	task.spawn(function()
-		local deadline = os.clock() + 15
-		while not viewportReady() and os.clock() < deadline do
-			task.wait(0.2)
+		local deadline = os.clock() + MAX_WAIT
+		while os.clock() < deadline do
+			local ready = viewportReady()
+			if ready and hudReady(playerGui()) then
+				task.wait(3)
+				LayoutCheck.run("join", true)
+				return
+			end
+			task.wait(0.25)
 		end
-		task.wait(3)
-		LayoutCheck.run("join")
+		print("[PFT Layout] HUD not found: Players.LocalPlayer.PlayerGui." .. HUD_NAME)
 	end)
 
-	-- And again whenever the screen changes (rotation, window resize, device).
-	local last = Vector2.new(0, 0)
+	-- One report per viewport. The first real viewport is reported by the join
+	-- run above, so the first frame only records it.
+	local lastViewport: Vector2? = nil
 	local pending = 0
 	RunService.RenderStepped:Connect(function()
 		local ready, viewport = viewportReady()
 		if not ready then
 			return
 		end
-		if math.abs(viewport.X - last.X) < 1 and math.abs(viewport.Y - last.Y) < 1 then
+		if not lastViewport then
+			lastViewport = viewport
 			return
 		end
-		last = viewport
+		if math.abs(viewport.X - lastViewport.X) < 1 and math.abs(viewport.Y - lastViewport.Y) < 1 then
+			return
+		end
+		lastViewport = viewport
 		pending += 1
 		local token = pending
 		task.delay(0.6, function()
 			if token == pending then
-				LayoutCheck.run("viewport change")
+				LayoutCheck.run("viewport change", false)
 			end
 		end)
 	end)

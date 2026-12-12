@@ -231,6 +231,31 @@ def main() -> int:
     else:
         print("safe area: OK (inset off, DeviceSafeInsets, clipped to device safe area)")
 
+    # Every ScreenGui the client uses must exist in StarterGui, and the module
+    # that builds it must be in the place. This is the bug that makes a HUD
+    # silently miss from a published place.
+    starter = service_item("StarterGui")
+    gui_names = []
+    if starter is not None:
+        for child in starter.findall("Item"):
+            if child.get("class") == "ScreenGui":
+                found = prop(child, "string", "Name")
+                if found:
+                    gui_names.append(found)
+    wanted_guis = ["PixelFactoryHUD", "PixelFactoryTutorial"]
+    missing_guis = [name for name in wanted_guis if name not in gui_names]
+    module_names = {name.rsplit("/", 1)[-1] for cls, name, text in scripts}
+    missing_modules = [name for name in ("Hud", "Tutorial", "LayoutCheck") if name not in module_names]
+    if missing_guis or missing_modules:
+        print("FAIL: StarterGui / client modules:")
+        for name in missing_guis:
+            print(f"  - ScreenGui {name} is not in StarterGui")
+        for name in missing_modules:
+            print(f"  - module {name} is not in the place")
+        ok = False
+    else:
+        print("starter gui: OK (" + ", ".join(gui_names) + ") + Hud, Tutorial, LayoutCheck modules")
+
     has_layout_printer = any("[PFT Layout] PASS" in text for cls, name, text in scripts)
     if not has_layout_printer:
         print("FAIL: the client layout self-check printer is missing")

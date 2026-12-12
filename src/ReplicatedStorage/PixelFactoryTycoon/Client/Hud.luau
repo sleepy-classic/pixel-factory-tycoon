@@ -2181,8 +2181,17 @@ function Hud.init(appRef: any)
 	app = appRef
 	playerGui = player:WaitForChild("PlayerGui")
 
-	screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "PixelFactoryHUD"
+	-- The ScreenGui itself lives in StarterGui (PixelFactoryHUD.model.json), so
+	-- Rojo puts it in the built place and Roblox copies it into PlayerGui.
+	-- Reuse it when it is there; build one only as a fallback.
+	local existing = playerGui:FindFirstChild("PixelFactoryHUD")
+	if existing and existing:IsA("ScreenGui") then
+		screenGui = existing
+	else
+		screenGui = Instance.new("ScreenGui")
+		screenGui.Name = "PixelFactoryHUD"
+		screenGui.Parent = playerGui
+	end
 	screenGui.ResetOnSpawn = false
 	-- Keep the Roblox top bar out of the HUD, and clip to the device safe area
 	-- so the phone home bar and rounded corners never cover a button.
@@ -2193,7 +2202,7 @@ function Hud.init(appRef: any)
 	end)
 	screenGui.DisplayOrder = 20
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	screenGui.Parent = playerGui
+
 
 	root = Instance.new("Frame")
 	root.Name = "Root"

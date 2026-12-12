@@ -1,0 +1,11 @@
+{
+  "className": "ScreenGui",
+  "properties": {
+    "Enabled": true,
+    "ResetOnSpawn": false,
+    "IgnoreGuiInset": false,
+    "DisplayOrder": 20,
+    "ZIndexBehavior": "Sibling",
+    "ClipToDeviceSafeArea": true
+  }
+}
