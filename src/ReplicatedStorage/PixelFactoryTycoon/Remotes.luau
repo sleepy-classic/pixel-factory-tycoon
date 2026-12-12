@@ -24,6 +24,11 @@ Remotes.Definitions = {
 	ClaimPlot = "Function",
 	ClaimDaily = "Function",
 	ClaimQuest = "Function",
+	ClaimContract = "Function",
+	ExpandPlot = "Function",
+	CollectAll = "Function",
+	SetTutorialDone = "Function",
+	GetServerTop = "Function",
 	GetLeaderboard = "Function",
 	-- Server -> client
 	StateSync = "Event",

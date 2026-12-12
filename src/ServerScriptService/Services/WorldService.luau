@@ -557,6 +557,7 @@ function WorldService.createPlot(slot: number, tier: number, position: Vector3, 
 		tier = tier,
 		def = def,
 		grid = grid,
+		buildGrid = grid,
 		size = size,
 		origin = origin,
 		model = model,
@@ -575,6 +576,51 @@ function WorldService.createPlot(slot: number, tier: number, position: Vector3, 
 
 	WorldService.plots[slot] = plot
 	return plot
+end
+
+-- Plot upgrade: adds a walkable column of pad on the +X side, with its own
+-- grid line and neon edge, so the factory visibly grows. Columns are tagged
+-- with a level so a second call cannot build the same column twice.
+function WorldService.widenPlot(plot: any, level: number)
+	if not plot or not plot.model then
+		return
+	end
+	local cell = Config.CellSize
+	local size = plot.size
+	local origin = plot.origin
+	local tint = Palette[plot.def.tint] or Palette.Steel
+	local floorColor = lerpColor(Color3.fromRGB(150, 150, 154), tint, 0.18)
+
+	for lvl = 1, math.max(0, level) do
+		local built = false
+		for _, child in ipairs(plot.model:GetChildren()) do
+			if child:IsA("BasePart") and child:GetAttribute("PadExtension") == lvl then
+				built = true
+				break
+			end
+		end
+		if not built then
+			local x = origin.X + size / 2 + (lvl - 0.5) * cell
+			local deckPart = part(plot.model, "Deck", Vector3.new(cell, 0.6, size), CFrame.new(x, origin.Y - 0.3, origin.Z), floorColor, MAT.Concrete)
+			deckPart.CanQuery = false
+			deckPart:SetAttribute("PadExtension", lvl)
+
+			for _, edgeX in ipairs({ x - cell / 2 + 0.02, x + cell / 2 - 0.02 }) do
+				local line = part(plot.model, "GridLine", Vector3.new(0.12, 0.06, size), CFrame.new(edgeX, origin.Y + 0.02, origin.Z), Color3.fromRGB(70, 70, 76), MAT.Metal)
+				line.CanCollide = false
+				line:SetAttribute("PadExtension", lvl)
+			end
+
+			local neon = part(plot.model, "DeckEdge", Vector3.new(0.16, 0.16, size), CFrame.new(x + cell / 2, origin.Y + 0.08, origin.Z), tint, MAT.Neon)
+			neon.CanCollide = false
+			neon.CastShadow = false
+			neon:SetAttribute("PadExtension", lvl)
+
+			local rail = part(plot.model, "DeckRail", Vector3.new(0.22, 0.22, size), CFrame.new(x + cell / 2, origin.Y + 2.2, origin.Z), Palette.Steel, MAT.Metal)
+			rail.CanCollide = false
+			rail:SetAttribute("PadExtension", lvl)
+		end
+	end
 end
 
 function WorldService.updatePlotSign(plot: any)
@@ -657,7 +703,8 @@ function WorldService.worldToCell(plot: any, position: Vector3): (number, number
 	-- cell 1 is centred on fx = 1, so shift by half a cell before flooring
 	local cx = math.floor(fx + 0.5)
 	local cz = math.floor(fz + 0.5)
-	local inside = cx >= 1 and cx <= plot.grid and cz >= 1 and cz <= plot.grid
+	local maxX = plot.buildGrid or plot.grid
+	local inside = cx >= 1 and cx <= maxX and cz >= 1 and cz <= plot.grid
 	return cx, cz, inside
 end
 

@@ -336,6 +336,119 @@ builders.booster = function(model: Model)
 	levelLabel(model, 4.3)
 end
 
+builders.splitter = function(model: Model)
+	local accent = Palette.Teal
+	deck(model, accent)
+	makePart(model, "Anvil", Vector3.new(2.4, 0.5, 2.4), CFrame.new(0, 0.9, 0), Palette.SteelDark, MATERIAL.Metal)
+	for i = -1, 1, 2 do
+		makePart(model, "Blade", Vector3.new(0.22, 1.3, 2.2), CFrame.new(i * 0.55, 1.7, 0), Palette.SteelLight, MATERIAL.Metal)
+		makePart(model, "Guard", Vector3.new(0.5, 0.35, 2.3), CFrame.new(i * 1.15, 2.15, 0), shade(accent, 0.8), MATERIAL.Metal)
+	end
+	makePart(model, "ChuteA", Vector3.new(0.7, 0.5, 1.0), CFrame.new(-1.2, 1.25, -1.1), Palette.Steel, MATERIAL.Metal)
+	makePart(model, "ChuteB", Vector3.new(0.7, 0.5, 1.0), CFrame.new(1.2, 1.25, -1.1), Palette.Steel, MATERIAL.Metal)
+	local moving = makePart(model, "Moving", Vector3.new(1.5, 0.16, 0.3), CFrame.new(0, 1.55, 0), Palette.White, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(0.3, 0.9, 0.3), CFrame.new(0, 1.75, -1.15), accent, "Guide")
+	glow(model, Vector3.new(2.0, 0.12, 2.0), CFrame.new(0, 0.58, 0), accent)
+	levelLabel(model, 2.5)
+end
+
+builders.compactor = function(model: Model)
+	local accent = Palette.SteelLight
+	deck(model, accent)
+	for i = -1, 1, 2 do
+		makePart(model, "Column", Vector3.new(0.5, 2.8, 0.7), CFrame.new(i * 1.35, 1.9, 0), Palette.SteelDark, MATERIAL.Metal)
+	end
+	makePart(model, "Crossbeam", Vector3.new(3.1, 0.5, 0.8), CFrame.new(0, 3.15, 0), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "Anvil", Vector3.new(2.5, 0.5, 2.4), CFrame.new(0, 0.85, 0), Palette.Steel, MATERIAL.Metal)
+	makePart(model, "Piston", Vector3.new(0.5, 1.0, 0.5), CFrame.new(0, 2.6, 0), Palette.Orange, MATERIAL.Metal)
+	local moving = makePart(model, "Moving", Vector3.new(2.2, 0.4, 2.2), CFrame.new(0, 2.25, 0), Palette.White, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.3, 0.1, 2.3), CFrame.new(0, 1.15, 0), Palette.Orange, "Heat")
+	levelLabel(model, 3.5)
+end
+
+builders.qualityLab = function(model: Model)
+	local accent = Palette.White
+	deck(model, accent)
+	makePart(model, "Bench", Vector3.new(3.0, 0.7, 1.6), CFrame.new(0, 1.05, 0.8), Palette.SteelLight, MATERIAL.Metal)
+	makePart(model, "Ark", Vector3.new(1.0, 2.0, 1.0), CFrame.new(-1.25, 2.2, 0.8), Palette.Panel, MATERIAL.Metal)
+	makePart(model, "Monitor", Vector3.new(0.12, 0.6, 0.9), CFrame.new(-0.7, 2.4, 0.8), Palette.Teal, MATERIAL.Neon)
+	for i = -1, 1, 2 do
+		makePart(model, "Post", Vector3.new(0.3, 2.6, 0.3), CFrame.new(i * 1.4, 1.9, -0.7), Palette.SteelDark, MATERIAL.Metal)
+	end
+	makePart(model, "Header", Vector3.new(3.1, 0.35, 0.6), CFrame.new(0, 3.15, -0.7), Palette.SteelDark, MATERIAL.Metal)
+	local moving = makePart(model, "Moving", Vector3.new(2.1, 0.14, 0.3), CFrame.new(0, 2.2, -0.7), Palette.Teal, MATERIAL.Neon)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.4, 0.6, 0.12), CFrame.new(0, 1.7, -0.55), accent, "Scan")
+	glow(model, Vector3.new(2.6, 0.1, 2.6), CFrame.new(0, 0.58, 0), accent)
+	levelLabel(model, 3.4)
+end
+
+builders.recycler = function(model: Model)
+	local accent = Palette.Green
+	deck(model, accent)
+	makePart(model, "Drum", Vector3.new(2.3, 1.8, 2.3), CFrame.new(0, 1.6, 0), Palette.SteelDark, MATERIAL.Corroded)
+	makePart(model, "Hopper", Vector3.new(2.9, 0.7, 2.9), CFrame.new(0, 2.7, 0), Palette.SteelLight, MATERIAL.Metal)
+	makePart(model, "Mouth", Vector3.new(2.0, 0.8, 2.0), CFrame.new(0, 2.55, 0), Palette.Ink, MATERIAL.Metal)
+	makePart(model, "Pipe", Vector3.new(0.35, 1.1, 0.35), CFrame.new(1.3, 0.9, 1.2), Palette.Green, MATERIAL.Corroded)
+	for i = -1, 1, 2 do
+		makePart(model, "Tooth", Vector3.new(0.4, 0.3, 0.4), CFrame.new(i * 0.9, 1.9, -1.15), Palette.SteelLight, MATERIAL.Metal)
+	end
+	local moving = makePart(model, "Moving", Vector3.new(1.7, 0.2, 0.5), CFrame.new(0, 1.75, 1.1), Palette.Green, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(1.2, 0.14, 0.14), CFrame.new(0, 2.15, -1.18), accent, "Blade")
+	levelLabel(model, 3.35)
+end
+
+builders.autoRepair = function(model: Model)
+	local accent = Palette.Orange
+	deck(model, accent)
+	makePart(model, "Cabinet", Vector3.new(1.6, 1.8, 1.4), CFrame.new(-0.9, 1.4, 0.6), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "Door", Vector3.new(1.2, 1.2, 0.12), CFrame.new(-0.9, 1.5, -0.12), Palette.Orange, MATERIAL.Metal)
+	makePart(model, "Column", Vector3.new(0.6, 2.6, 0.6), CFrame.new(1.1, 1.8, 0.6), Palette.Steel, MATERIAL.Metal)
+	makePart(model, "Elbow", Vector3.new(1.5, 0.5, 0.5), CFrame.new(0.5, 3.0, 0.6), Palette.Steel, MATERIAL.Metal)
+	local moving = makePart(model, "Moving", Vector3.new(0.45, 0.45, 1.5), CFrame.new(0.2, 2.75, -0.1), Palette.Gold, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(0.4, 0.16, 0.4), CFrame.new(-1.2, 2.4, 0.4), accent, "Lamp")
+	glow(model, Vector3.new(2.6, 0.1, 2.6), CFrame.new(0, 0.58, 0), accent)
+	levelLabel(model, 3.55)
+end
+
+builders.upgrader20 = function(model: Model)
+	local accent = Palette.Gold
+	deck(model, accent)
+	makePart(model, "Chamber", Vector3.new(2.7, 2.4, 2.7), CFrame.new(0, 2.0, 0), Palette.Panel, MATERIAL.Metal)
+	makePart(model, "Lid", Vector3.new(3.0, 0.3, 3.0), CFrame.new(0, 3.45, 0), Palette.SteelLight, MATERIAL.Metal)
+	for _, y in ipairs({ 1.3, 2.2 }) do
+		glow(model, Vector3.new(3.0, 0.1, 3.0), CFrame.new(0, y, 0), accent, "Ring")
+	end
+	for i = -1, 1, 2 do
+		makePart(model, "Fin", Vector3.new(0.3, 1.4, 1.2), CFrame.new(i * 1.45, 2.0, 0), Palette.Gold, MATERIAL.Metal)
+	end
+	local moving = makePart(model, "Moving", Vector3.new(1.8, 0.3, 1.8), CFrame.new(0, 2.85, 0), Palette.Gold, MATERIAL.Neon)
+	moving.CastShadow = false
+	glow(model, Vector3.new(1.4, 0.5, 1.4), CFrame.new(0, 3.6, 0), Palette.White, "Core")
+	levelLabel(model, 3.95)
+end
+
+builders.megaFurnace = function(model: Model)
+	local accent = Palette.Orange
+	deck(model, accent)
+	makePart(model, "Shell", Vector3.new(3.4, 2.6, 3.2), CFrame.new(0, 1.9, 0.1), Palette.SteelDark, MATERIAL.Corroded)
+	makePart(model, "Mouth", Vector3.new(2.0, 0.5, 0.9), CFrame.new(0, 1.4, -1.4), Palette.Ink, MATERIAL.Metal)
+	glow(model, Vector3.new(1.7, 0.55, 0.3), CFrame.new(0, 1.45, -1.45), accent, "Fire")
+	makePart(model, "StackA", Vector3.new(0.9, 2.2, 0.9), CFrame.new(-0.95, 3.6, 0.7), Palette.SteelDark, MATERIAL.Corroded)
+	makePart(model, "StackB", Vector3.new(0.7, 1.5, 0.7), CFrame.new(0.95, 3.25, 0.7), Palette.SteelDark, MATERIAL.Corroded)
+	glow(model, Vector3.new(1.0, 0.2, 1.0), CFrame.new(-0.95, 4.75, 0.7), Palette.Gold, "Smoke")
+	for i = -1, 1, 2 do
+		makePart(model, "Brace", Vector3.new(0.25, 2.4, 0.25), CFrame.new(i * 1.7, 1.8, 1.35), Palette.Steel, MATERIAL.Metal)
+	end
+	local moving = makePart(model, "Moving", Vector3.new(2.4, 0.35, 0.3), CFrame.new(0, 1.7, -1.5), Palette.Gold, MATERIAL.Metal)
+	moving.CastShadow = false
+	levelLabel(model, 3.3)
+end
+
 local MOTION = {
 	conveyor = "slide",
 	dropper = "pump",
@@ -350,6 +463,13 @@ local MOTION = {
 	washer = "spin",
 	painter = "sweep",
 	booster = "spin",
+	splitter = "pump",
+	compactor = "pump",
+	qualityLab = "sweep",
+	recycler = "spin",
+	autoRepair = "sweep",
+	upgrader20 = "spin",
+	megaFurnace = "pump",
 }
 
 function MachineModel.getDef(machineType: string)

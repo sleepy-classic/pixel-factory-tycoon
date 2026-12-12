@@ -22,7 +22,7 @@ Config.OfflineEfficiency = 0.5     -- player earns half of the estimate while aw
 Config.OfflineMinSeconds = 300     -- do not pay a reward for very short gaps
 
 -- Progression ---------------------------------------------------------------
-Config.MaxRebirths = 20
+Config.MaxRebirths = 40
 Config.RebirthMultiplier = 1.5     -- permanent coin multiplier per rebirth
 Config.MaxPlotTier = 6
 
@@ -99,6 +99,8 @@ Config.MachineOrder = {
 	"conveyor", "dropper", "seller", "collector", "storage",
 	"upgrader2", "furnace", "washer", "painter", "upgrader5",
 	"booster", "upgrader10", "premiumDropper",
+	"splitter", "compactor", "qualityLab", "recycler",
+	"autoRepair", "upgrader20", "megaFurnace",
 }
 
 Config.Machines = {
@@ -267,6 +269,95 @@ Config.Machines = {
 		icon = "x10",
 		color = "Teal",
 	},
+	-- Second wave: each one does something the first thirteen cannot.
+	splitter = {
+		name = "Splitter",
+		kind = "splitter",
+		desc = "Cuts one part into two cheaper parts. More parts on the line.",
+		price = 9000,
+		growth = 1.22,
+		splitValue = 0.62,   -- each half is worth this much of the parent
+		maxLevel = 20,
+		upgradeGrowth = 1.6,
+		icon = "<>",
+		color = "Teal",
+	},
+	compactor = {
+		name = "Compactor",
+		kind = "compactor",
+		desc = "Presses parts for x2.5 value, but the line moves slower.",
+		price = 35000,
+		growth = 1.24,
+		multiplier = 2.5,
+		slowSpeed = 5,       -- parts move this fast after the press
+		maxLevel = 20,
+		upgradeGrowth = 1.65,
+		icon = "[]",
+		color = "SteelLight",
+	},
+	qualityLab = {
+		name = "Quality Lab",
+		kind = "lab",
+		desc = "Tests parts and moves them up one colour tier for x4 value.",
+		price = 150000,
+		growth = 1.26,
+		multiplier = 4,
+		maxLevel = 20,
+		upgradeGrowth = 1.65,
+		icon = "++",
+		color = "White",
+	},
+	recycler = {
+		name = "Recycler",
+		kind = "recycler",
+		desc = "Scraps idle parts on the plot for half their value, from anywhere.",
+		price = 500000,
+		growth = 1.27,
+		range = 40,
+		interval = 1.5,
+		scrapValue = 0.5,
+		maxLevel = 20,
+		upgradeGrowth = 1.6,
+		icon = "%%",
+		color = "Green",
+	},
+	autoRepair = {
+		name = "Auto-Repair",
+		kind = "repair",
+		desc = "Pushes stuck parts back onto the line and keeps conveyors quick.",
+		price = 1200000,
+		growth = 1.28,
+		interval = 1.8,
+		speedBonus = 0.05,
+		maxLevel = 20,
+		upgradeGrowth = 1.6,
+		icon = "++",
+		color = "Orange",
+	},
+	upgrader20 = {
+		name = "Second-Tier Upgrader x20",
+		kind = "processor",
+		desc = "The next rung after x10: multiplies each part by 20.",
+		price = 4000000,
+		growth = 1.29,
+		multiplier = 20,
+		maxLevel = 25,
+		upgradeGrowth = 1.65,
+		icon = "x20",
+		color = "Gold",
+	},
+	megaFurnace = {
+		name = "Mega Furnace",
+		kind = "processor",
+		desc = "The end of the upgrade chain: melts parts for x50 value.",
+		price = 20000000,
+		growth = 1.30,
+		multiplier = 50,
+		maxLevel = 25,
+		upgradeGrowth = 1.65,
+		icon = "XX",
+		color = "Orange",
+	},
 }
 
 -- Placement grid helpers ----------------------------------------------------
@@ -284,7 +375,11 @@ function Config.RebirthCost(rebirths: number): number
 	if rebirths >= Config.MaxRebirths then
 		return math.huge
 	end
-	return math.floor(5000 * (8 ^ rebirths))
+	-- Past rebirth 20 the cost still rises, but slower, so late rebirths stay
+	-- reachable while the multiplier keeps growing.
+	local head = math.min(rebirths, 20)
+	local tail = math.max(0, rebirths - 20)
+	return math.floor(5000 * (8 ^ head) * (3 ^ tail))
 end
 
 function Config.RebirthMultiplierFor(rebirths: number): number
@@ -363,6 +458,28 @@ Config.Monetization = {
 	},
 }
 
+-- Contracts ----------------------------------------------------------------
+-- Short goals on the plot. Progress is read from lifetime stats, so a claim
+-- can never be repeated: the id is written into profile.contracts.claimed.
+Config.Contracts = {
+	{ id = "parts500", text = "Produce 500 parts", stat = "partsSold", need = 500, reward = 5000 },
+	{ id = "coins10k", text = "Sell 10,000 coins", stat = "coinsEarned", need = 10000, reward = 15000 },
+	{ id = "machines8", text = "Own 8 machines", stat = "machines", need = 8, reward = 25000 },
+}
+
+-- Plot upgrades -------------------------------------------------------------
+-- Each level adds one column of pad on the +X side of the plot.
+Config.MaxPlotUpgrades = 2
+function Config.PlotUpgradeCost(tier: number, level: number): number
+	local t = math.clamp(math.floor(tier or 1), 1, Config.MaxPlotTier)
+	local l = math.max(0, math.floor(level or 0))
+	return math.floor(12000 * (6 ^ (t - 1)) * (10 ^ l))
+end
+
+-- Collect all ---------------------------------------------------------------
+Config.CollectAllLimit = 60          -- most parts one press may sell
+Config.CollectAllCooldown = 2        -- seconds between presses
+
 -- Rate limits (requests per window per player) ------------------------------
 Config.RateLimits = {
 	BuyMachine = { max = 20, window = 5 },
@@ -372,6 +489,11 @@ Config.RateLimits = {
 	ClaimPlot = { max = 5, window = 5 },
 	ClaimDaily = { max = 3, window = 5 },
 	ClaimQuest = { max = 6, window = 5 },
+	ClaimContract = { max = 4, window = 5 },
+	ExpandPlot = { max = 2, window = 5 },
+	CollectAll = { max = 2, window = 5 },
+	SetTutorialDone = { max = 4, window = 5 },
+	GetServerTop = { max = 4, window = 5 },
 	GetState = { max = 12, window = 5 },
 }
 

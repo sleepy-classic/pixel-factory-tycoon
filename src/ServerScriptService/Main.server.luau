@@ -17,6 +17,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
+local Progression = require(ReplicatedStorage.PixelFactoryTycoon.Progression)
 local Remotes = require(ReplicatedStorage.PixelFactoryTycoon.Remotes)
 
 local Services = script.Parent.Services
@@ -30,6 +31,7 @@ local LeaderboardService = require(Services.LeaderboardService)
 
 local limiter = Util.newRateLimiter(Config.RateLimits)
 local joined = {} -- [userId] = true once a session is fully started
+local lastCollect = {} -- [userId] = clock of the last collect-all press
 
 local function notify(player: Player, title: string, text: string, kind: string?)
 	local remote = Remotes.get("Notify")
@@ -104,6 +106,39 @@ local function installHandlers()
 		return { ok = ok, message = message }
 	end)
 
+	handler("ClaimContract", function(player: Player, _profile: any, id: any)
+		local ok, message = EconomyService.claimContract(player, id)
+		return { ok = ok, message = message }
+	end)
+
+	handler("ExpandPlot", function(player: Player, _profile: any)
+		local ok, message = PlotService.expandPlot(player)
+		return { ok = ok, message = message }
+	end)
+
+	handler("CollectAll", function(player: Player, _profile: any)
+		local now = os.clock()
+		if not Progression.collectReady(lastCollect[player.UserId], now) then
+			return { ok = false, message = "Wait a moment before collecting again." }
+		end
+		lastCollect[player.UserId] = now
+		local result = PartService.collectAll(player)
+		if not result.ok then
+			return { ok = false, message = result.message }
+		end
+		EconomyService.pushState(player, true)
+		return { ok = true, message = result.message, parts = result.parts, coins = result.coins }
+	end)
+
+	handler("SetTutorialDone", function(player: Player, _profile: any, done: any)
+		local ok, message = EconomyService.setTutorialDone(player, done)
+		return { ok = ok, message = message }
+	end)
+
+	handler("GetServerTop", function(_player: Player, _profile: any)
+		return { ok = true, list = LeaderboardService.serverTop(5) }
+	end)
+
 	handler("GetLeaderboard", function(_player: Player, _profile: any)
 		return { ok = true, list = LeaderboardService.fetch() }
 	end)
@@ -166,6 +201,7 @@ end
 
 Players.PlayerRemoving:Connect(function(player)
 	joined[player.UserId] = nil
+	lastCollect[player.UserId] = nil
 	limiter:clear(player.UserId)
 	local profile = DataService.get(player)
 	if profile then

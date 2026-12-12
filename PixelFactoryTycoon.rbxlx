@@ -563,8 +563,38 @@ local function effectText(machine: any): string
 		return string.format("Collects within %d studs", math.floor((def.range or 14) + 1.5 * (level - 1)))
 	elseif def.kind == "storage" then
 		return string.format("Holds %d parts", math.floor((def.capacity or 25) + (def.capacityStep or 6) * (level - 1)))
+	elseif def.kind == "splitter" then
+		return string.format("Cuts 1 part into 2 at %d%% each", math.floor((def.splitValue or 0.62) * 100))
+	elseif def.kind == "compactor" then
+		return string.format("x%.1f value, belt slows to %d", (def.multiplier or 2.5) * (1 + 0.1 * (level - 1)), def.slowSpeed or 5)
+	elseif def.kind == "lab" then
+		return string.format("+1 colour tier, x%.1f value", (def.multiplier or 4) * (1 + 0.1 * (level - 1)))
+	elseif def.kind == "recycler" then
+		return string.format("Scraps idle parts for %d%% value", math.floor((def.scrapValue or 0.5) * 100))
+	elseif def.kind == "repair" then
+		return string.format("Revives stuck parts every %.1fs", math.max(0.6, (def.interval or 1.8) - 0.05 * (level - 1)))
 	end
 	return ""
+end
+
+-- Rough per machine income, used by the machine info panel. It is the plot
+-- average, clearly labelled, because the server owns the real numbers.
+local function machineInfo(machine: any): (string, string, string)
+	local def = Config.Machines[machine.type]
+	if not def then
+		return "-", "-", "-"
+	end
+	local count = math.max(#((app and app.plot and app.plot.machines) or {}), 1)
+	local perMinute = ((app and app.state and app.state.production) or 0) / count
+	local perSecond = perMinute / 60
+	local income = perMinute >= 1 and (Util.formatNumber(math.floor(perMinute)) .. " / MIN AVG") or "-"
+	local payback = "-"
+	local maxed = machine.level >= (def.maxLevel or 25)
+	if not maxed and perSecond > 0.01 then
+		payback = Util.formatClock(Config.MachineUpgradeCost(machine.type, machine.level) / perSecond)
+	end
+	local nextCost = maxed and "MAX LEVEL" or (Util.formatNumber(Config.MachineUpgradeCost(machine.type, machine.level)) .. " COINS")
+	return income, payback, nextCost
 end
 
 local function machineAt(x: number, z: number)
@@ -995,11 +1025,49 @@ local function buildUpgrades(parent: Instance)
 	local selected = app.getMachine(app.selectedMachineId)
 	local order = 1
 
+	-- Plot growth: one pad column per level. The button is always shown when
+	-- the player owns the plot, even with no machine selected.
+	local widenButton = nil
+	if app.plot and app.plot.isOwner then
+		widenButton = Theme.button({
+			name = "Widen",
+			text = "WIDEN PLOT",
+			size = UDim2.new(1, 0, 0, 56),
+			color = P.Teal,
+			textColor = P.Ink,
+			textSize = 18,
+			layoutOrder = order,
+			parent = parent,
+		})
+		order += 1
+		widenButton.Activated:Connect(function()
+			local ok, result = app.request("ExpandPlot")
+			if ok then
+				Hud.toast("PLOT", (result and result.message) or "Plot widened.", "gold")
+				Hud.openPanel("upgrades")
+			end
+		end)
+	end
+
+	local function refreshWiden()
+		if not widenButton then
+			return
+		end
+		local cost = (app.plot and app.plot.upgradeCost) or math.huge
+		if cost == math.huge or cost == nil then
+			setButton(widenButton, "PLOT FULLY WIDENED", P.PanelLight, P.Grey)
+		else
+			local can = (app.state.coins or 0) >= cost
+			setButton(widenButton, "WIDEN PLOT  " .. Util.formatNumber(cost), can and P.Teal or P.PanelLight, can and P.Ink or P.Grey)
+		end
+	end
+	refreshWiden()
+
 	if selected then
 		local def = Config.Machines[selected.type]
 		local card = Theme.panel({
 			name = "Selected",
-			size = UDim2.new(1, 0, 0, 150),
+			size = UDim2.new(1, 0, 0, 206),
 			parent = parent,
 			color = P.InkSoft,
 			stroke = P.Gold,
@@ -1023,13 +1091,31 @@ local function buildUpgrades(parent: Instance)
 			textScaled = false,
 			parent = card,
 		})
+		local incomeLine = Theme.label({
+			text = "",
+			size = UDim2.new(1, -20, 0, 18),
+			position = UDim2.fromOffset(10, 58),
+			color = P.White,
+			textSize = 13,
+			textScaled = false,
+			parent = card,
+		})
+		local infoLine = Theme.label({
+			text = "",
+			size = UDim2.new(1, -20, 0, 18),
+			position = UDim2.fromOffset(10, 78),
+			color = P.Gold,
+			textSize = 13,
+			textScaled = false,
+			parent = card,
+		})
 		local maxed = selected.level >= (def.maxLevel or 25)
 		local upgradeCost = Config.MachineUpgradeCost(selected.type, selected.level)
 		local upgradeButton = Theme.button({
 			name = "Upgrade",
 			text = maxed and "MAX LEVEL" or ("UPGRADE " .. Util.formatNumber(upgradeCost)),
 			size = UDim2.new(0.58, -14, 0, 56),
-			position = UDim2.fromOffset(10, 72),
+			position = UDim2.fromOffset(10, 104),
 			color = P.Teal,
 			textColor = P.Ink,
 			textSize = 18,
@@ -1039,7 +1125,7 @@ local function buildUpgrades(parent: Instance)
 			name = "Remove",
 			text = "REMOVE",
 			size = UDim2.new(0.4, -12, 0, 56),
-			position = UDim2.new(0.6, 2, 0, 72),
+			position = UDim2.new(0.6, 2, 0, 104),
 			color = P.PanelLight,
 			textColor = P.Red,
 			textSize = 17,
@@ -1048,7 +1134,7 @@ local function buildUpgrades(parent: Instance)
 		Theme.label({
 			text = "Sell refunds half of the machine price.",
 			size = UDim2.new(1, -20, 0, 18),
-			position = UDim2.fromOffset(10, 133),
+			position = UDim2.fromOffset(10, 166),
 			color = P.Grey,
 			textSize = 12,
 			textScaled = false,
@@ -1089,6 +1175,9 @@ local function buildUpgrades(parent: Instance)
 			local cost = Config.MachineUpgradeCost(current.type, current.level)
 			local can = (app.state.coins or 0) >= cost
 			details.Text = effectText(current) .. "  |  cell " .. current.x .. "," .. current.z
+			local income, payback, nextText = machineInfo(current)
+			incomeLine.Text = "INCOME " .. income .. "   PAYBACK " .. payback
+			infoLine.Text = "NEXT UPGRADE " .. nextText
 			if current.level >= (Config.Machines[current.type].maxLevel or 25) then
 				setButton(upgradeButton, "MAX LEVEL", P.PanelLight, P.Grey)
 			else
@@ -1097,6 +1186,13 @@ local function buildUpgrades(parent: Instance)
 		end
 		refreshSelected()
 		panelSelectedRefresh = refreshSelected
+	end
+
+	local function refreshPanel()
+		refreshWiden()
+		if panelSelectedRefresh then
+			panelSelectedRefresh()
+		end
 	end
 
 	sectionTitle(parent, "YOUR MACHINES", order)
@@ -1112,7 +1208,7 @@ local function buildUpgrades(parent: Instance)
 			layoutOrder = order,
 			parent = parent,
 		})
-		return function() end
+		return refreshPanel
 	end
 
 	if #(app.plot.machines or {}) == 0 then
@@ -1125,7 +1221,7 @@ local function buildUpgrades(parent: Instance)
 			layoutOrder = order,
 			parent = parent,
 		})
-		return function() end
+		return refreshPanel
 	end
 
 	local list = {}
@@ -1206,9 +1302,7 @@ local function buildUpgrades(parent: Instance)
 				end
 			end
 		end
-		if panelSelectedRefresh then
-			panelSelectedRefresh()
-		end
+		refreshPanel()
 	end
 end
 
@@ -1393,13 +1487,41 @@ end
 local function buildQuests(parent: Instance)
 	local state = app.state
 	local daily = state.daily or {}
+
+	-- One tap for every idle part on your plot. The server keeps the same
+	-- checks as walking over them (owner, part cap, cooldown).
+	local collectCard = Theme.panel({
+		name = "Collect",
+		size = UDim2.new(1, 0, 0, 84),
+		parent = parent,
+		color = P.InkSoft,
+		stroke = P.Teal,
+		layoutOrder = 1,
+	})
+	local collectButton = Theme.button({
+		name = "CollectAll",
+		text = "COLLECT ALL",
+		size = UDim2.new(1, -20, 0, 56),
+		position = UDim2.fromOffset(10, 14),
+		color = P.Teal,
+		textColor = P.Ink,
+		textSize = 20,
+		parent = collectCard,
+	})
+	collectButton.Activated:Connect(function()
+		local ok, result = app.request("CollectAll")
+		if ok then
+			Hud.toast("COLLECT", (result and result.message) or "Parts collected.", "gold")
+		end
+	end)
+
 	local card = Theme.panel({
 		name = "Daily",
 		size = UDim2.new(1, 0, 0, 152),
 		parent = parent,
 		color = P.InkSoft,
 		stroke = P.Gold,
-		layoutOrder = 1,
+		layoutOrder = 2,
 	})
 	Theme.label({
 		text = "DAILY REWARD",
@@ -1477,11 +1599,11 @@ local function buildQuests(parent: Instance)
 		end
 	end)
 
-	sectionTitle(parent, "TODAY'S QUESTS", 2)
+	sectionTitle(parent, "TODAY'S QUESTS", 3)
 
 	local questRows = {}
 	for index, quest in ipairs(state.quests and state.quests.list or {}) do
-		local questCard = row(parent, 104, 2 + index, P.SteelDark)
+		local questCard = row(parent, 104, 4 + index, P.SteelDark)
 		Theme.label({
 			text = string.upper(quest.text),
 			size = UDim2.new(1, -150, 0, 24),
@@ -1544,6 +1666,62 @@ local function buildQuests(parent: Instance)
 		progressLabel.Text = string.format("%d / %d", quest.progress or 0, quest.target or 1)
 	end
 
+	-- Contracts: short goals that stay until the player claims them.
+	local contractList = app.state.contracts or {}
+	local contractRows = {}
+	sectionTitle(parent, "CONTRACTS", 9)
+	for index, contract in ipairs(contractList) do
+		local contractCard = row(parent, 84, 10 + index, P.SteelDark)
+		local contractLabel = Theme.label({
+			text = string.upper(contract.text or "CONTRACT"),
+			size = UDim2.new(1, -150, 0, 22),
+			position = UDim2.fromOffset(10, 6),
+			color = P.White,
+			textSize = 16,
+			parent = contractCard,
+		})
+		local contractProgress = Theme.label({
+			text = "",
+			size = UDim2.new(1, -150, 0, 18),
+			position = UDim2.fromOffset(10, 30),
+			color = P.Teal,
+			textSize = 13,
+			textScaled = false,
+			parent = contractCard,
+		})
+		local contractReward = Theme.label({
+			text = "+" .. Util.formatNumber(contract.reward or 0) .. " COINS",
+			size = UDim2.new(1, -150, 0, 18),
+			position = UDim2.fromOffset(10, 52),
+			color = P.Gold,
+			textSize = 13,
+			textScaled = false,
+			parent = contractCard,
+		})
+		local contractClaim = Theme.button({
+			name = "ClaimContract",
+			text = "CLAIM",
+			size = UDim2.fromOffset(124, 56),
+			position = UDim2.new(1, -132, 0, 14),
+			color = P.Gold,
+			textColor = P.Ink,
+			textSize = 16,
+			parent = contractCard,
+		})
+		contractClaim.Activated:Connect(function()
+			local ok = app.request("ClaimContract", contract.id)
+			if ok then
+				Hud.openPanel("quests")
+			end
+		end)
+		table.insert(contractRows, {
+			id = contract.id,
+			label = contractLabel,
+			progress = contractProgress,
+			claim = contractClaim,
+		})
+	end
+
 	return function()
 		local info = app.state.daily or {}
 		for day, box in ipairs(dayBoxes) do
@@ -1584,6 +1762,27 @@ local function buildQuests(parent: Instance)
 				setButton(entry.claim, "IN PROGRESS", P.PanelLight, P.Grey)
 			end
 		end
+
+		local contracts = app.state.contracts or {}
+		for _, entry in ipairs(contractRows) do
+			local current = nil
+			for _, item in ipairs(contracts) do
+				if item.id == entry.id then
+					current = item
+					break
+				end
+			end
+			if current then
+				entry.progress.Text = string.format("%d / %d", current.have or 0, current.need or 1)
+				if current.claimed then
+					setButton(entry.claim, "DONE", P.PanelLight, P.Grey)
+				elseif current.canClaim then
+					setButton(entry.claim, "CLAIM", P.Gold, P.Ink)
+				else
+					setButton(entry.claim, "IN PROGRESS", P.PanelLight, P.Grey)
+				end
+			end
+		end
 	end
 end
 
@@ -1610,7 +1809,7 @@ end
 local function buildSettings(parent: Instance)
 	local buttonsRow = Theme.panel({
 		name = "Links",
-		size = UDim2.new(1, 0, 0, 72),
+		size = UDim2.new(1, 0, 0, 132),
 		parent = parent,
 		color = P.InkSoft,
 		stroke = P.SteelDark,
@@ -1636,6 +1835,28 @@ local function buildSettings(parent: Instance)
 		})
 		button.Name = link[2]
 	end
+
+	-- The tutorial is stored per player, so it can be replayed on demand.
+	local replay = Theme.button({
+		name = "ReplayTutorial",
+		text = "SHOW TUTORIAL AGAIN",
+		size = UDim2.new(1, -10, 0, 56),
+		position = UDim2.fromOffset(5, 72),
+		color = P.Panel,
+		textColor = P.White,
+		textSize = 14,
+		parent = buttonsRow,
+	})
+	replay.Activated:Connect(function()
+		task.spawn(function()
+			app.request("SetTutorialDone", false)
+			local ok, Tutorial = pcall(require, script.Parent.Tutorial)
+			if ok and type(Tutorial) == "table" and Tutorial.replay then
+				Tutorial.replay()
+			end
+			Hud.closePanel()
+		end)
+	end)
 
 	sectionTitle(parent, "PASSES", 2)
 	local passInfo = {
@@ -1788,7 +2009,7 @@ local function buildLeaderboard(parent: Instance)
 		panelConnection = nil
 	end
 	Theme.label({
-		text = "Top factories by rebirths, then coins. Updates every two minutes.",
+		text = "Top factories by rebirths, then coins. The server list is live; the global list updates every two minutes.",
 		size = UDim2.new(1, 0, 0, 40),
 		color = P.Grey,
 		textSize = 13,
@@ -1798,6 +2019,81 @@ local function buildLeaderboard(parent: Instance)
 		parent = parent,
 	})
 
+	sectionTitle(parent, "THIS SERVER", 2)
+	local serverHolder = Theme.panel({
+		name = "ServerHolder",
+		size = UDim2.new(1, 0, 0, 60),
+		parent = parent,
+		color = P.Ink,
+		stroke = P.SteelDark,
+		shadow = false,
+		layoutOrder = 3,
+	})
+	local serverLoading = Theme.label({
+		text = "LOADING...",
+		size = UDim2.fromScale(1, 1),
+		color = P.Grey,
+		textSize = 15,
+		align = Enum.TextXAlignment.Center,
+		parent = serverHolder,
+	})
+
+	local function renderServer(list: any)
+		Theme.clear(serverHolder)
+		if type(list) ~= "table" or #list == 0 then
+			Theme.label({
+				text = "No factories in this server yet.",
+				size = UDim2.fromScale(1, 1),
+				color = P.Grey,
+				textSize = 15,
+				align = Enum.TextXAlignment.Center,
+				parent = serverHolder,
+			})
+			return
+		end
+		local count = math.min(#list, 5)
+		serverHolder.Size = UDim2.new(1, 0, 0, count * 40 + 8)
+		serverHolder.BackgroundTransparency = 1
+		local stroke = serverHolder:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Transparency = 1
+		end
+		local layout = Instance.new("UIListLayout")
+		layout.Padding = UDim.new(0, 3)
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+		layout.Parent = serverHolder
+		for index = 1, count do
+			local entry = list[index]
+			local rowFrame = Theme.panel({
+				name = "ServerRank" .. index,
+				size = UDim2.new(1, 0, 0, 37),
+				parent = serverHolder,
+				color = entry.userId == (player and player.UserId) and P.PanelLight or P.InkSoft,
+				stroke = P.SteelDark,
+				shadow = false,
+				layoutOrder = index,
+			})
+			Theme.label({
+				text = entry.name or "Player",
+				size = UDim2.new(1, -150, 1, 0),
+				position = UDim2.fromOffset(10, 0),
+				color = P.White,
+				textSize = 15,
+				parent = rowFrame,
+			})
+			Theme.label({
+				text = string.format("R%d  %s M", entry.rebirths or 0, Util.formatNumber(entry.machines or 0)),
+				size = UDim2.new(1, -150, 1, 0),
+				position = UDim2.fromOffset(10, 0),
+				color = P.Teal,
+				textSize = 14,
+				align = Enum.TextXAlignment.Right,
+				parent = rowFrame,
+			})
+		end
+	end
+
+	sectionTitle(parent, "GLOBAL TOP 50", 4)
 	local listHolder = Theme.panel({
 		name = "ListHolder",
 		size = UDim2.new(1, 0, 0, 60),
@@ -1805,7 +2101,7 @@ local function buildLeaderboard(parent: Instance)
 		color = P.Ink,
 		stroke = P.SteelDark,
 		shadow = false,
-		layoutOrder = 2,
+		layoutOrder = 5,
 	})
 	local loading = Theme.label({
 		text = "LOADING...",
@@ -1918,6 +2214,19 @@ local function buildLeaderboard(parent: Instance)
 	end)
 
 	app.fetchLeaderboard()
+
+	task.spawn(function()
+		local remote = app.remotes and app.remotes.GetServerTop
+		if not remote or not remote:IsA("RemoteFunction") then
+			return
+		end
+		local ok, result = pcall(remote.InvokeServer, remote)
+		if ok and type(result) == "table" and result.ok then
+			renderServer(result.list)
+		else
+			serverLoading.Text = "Server list unavailable."
+		end
+	end)
 
 	return function() end
 end
@@ -2440,7 +2749,8 @@ function Hud.refresh()
 	rebirthValue.Text = "R" .. tostring(state.rebirths or 0)
 
 	if app.plot and app.plot.tierName then
-		local text = string.upper(app.plot.tierName) .. "  " .. app.plot.grid .. "x" .. app.plot.grid
+		local grid = app.plot.buildGrid or app.plot.grid
+		local text = string.upper(app.plot.tierName) .. "  " .. grid .. "x" .. grid
 		if not app.plot.isOwner then
 			text = "WATCHING  " .. (app.plot.ownerName or "")
 		end
@@ -3448,6 +3758,13 @@ local function buildCFrame(x: number, z: number, dir: string): CFrame
 	return CFrame.lookAt(Vector3.new(px, plot.floorY, pz), Vector3.new(px, plot.floorY, pz) + look)
 end
 
+-- Wide plots add columns on the +X side without moving the base grid, so
+-- placement bounds use buildGrid while the cell mapping stays on grid.
+local function currentGrid(): number
+	local plot = app.plot
+	return (plot and (plot.buildGrid or plot.grid)) or 0
+end
+
 local function ensureHighlight(): Part
 	if highlight and highlight.Parent then
 		return highlight
@@ -3520,7 +3837,7 @@ local function updateHighlight()
 		return
 	end
 	local plot = app.plot
-	if not plot or not plot.grid or plot.grid < 1 then
+	if not plot or currentGrid() < 1 then
 		return
 	end
 	local part = ensureHighlight()
@@ -3535,11 +3852,11 @@ end
 
 local function setHoverCell(x: number, z: number)
 	local plot = app.plot
-	if not plot or not plot.grid then
+	if not plot or currentGrid() < 1 then
 		return
 	end
-	hoverX = math.clamp(x, 1, plot.grid)
-	hoverZ = math.clamp(z, 1, plot.grid)
+	hoverX = math.clamp(x, 1, currentGrid())
+	hoverZ = math.clamp(z, 1, plot.grid or currentGrid())
 	local cf = buildCFrame(hoverX, hoverZ, buildDir)
 	if ghost then
 		ghost:PivotTo(cf)
@@ -3554,15 +3871,18 @@ local function cellFromPosition(position: Vector3): (number?, number?)
 	end
 	local cell = plot.cellSize
 	local grid = plot.grid
+	local buildGrid = plot.buildGrid or grid
 	local half = grid * cell / 2
 	local localX = position.X - plot.originX
 	local localZ = position.Z - plot.originZ
-	if math.abs(localX) > half or math.abs(localZ) > half then
+	-- Extra columns sit past +X only; the back edge of the pad stays put.
+	local maxX = (grid / 2 + (buildGrid - grid)) * cell
+	if localX < -half or localX > maxX or math.abs(localZ) > half then
 		return nil, nil
 	end
 	local cx = math.floor(localX / cell + (grid + 1) / 2 - 0.5) + 1
 	local cz = math.floor(localZ / cell + (grid + 1) / 2 - 0.5) + 1
-	if cx < 1 or cx > grid or cz < 1 or cz > grid then
+	if cx < 1 or cx > buildGrid or cz < 1 or cz > grid then
 		return nil, nil
 	end
 	return cx, cz
@@ -4304,6 +4624,8 @@ local goalText: TextLabel? = nil
 
 local step = 1
 local active = false
+local started = false
+local doneSent = false
 local dropperBaseline = 0
 local coinBaseline = 0
 
@@ -4418,6 +4740,16 @@ local function finish(reason: string)
 		return
 	end
 	active = false
+	-- The flag is saved on the server so the tutorial opens once, not on every
+	-- join. The Settings panel can clear it again.
+	if not doneSent and app then
+		doneSent = true
+		task.spawn(function()
+			pcall(function()
+				app.request("SetTutorialDone", true)
+			end)
+		end)
+	end
 	if overlay then
 		overlay.Visible = false
 	end
@@ -4468,7 +4800,41 @@ local function onPlot(plot)
 	setGoalText()
 end
 
+local function start()
+	if not overlay then
+		return
+	end
+	active = true
+	step = 1
+	doneSent = false
+	overlay.Visible = true
+	if goalChip then
+		goalChip.Visible = false
+	end
+	if cardText then
+		cardText.Text = STEPS[1].text
+	end
+	updateArrow()
+end
+
 local function onState(state)
+	-- Wait for the first real state, then show only when the save says so.
+	if not started then
+		started = true
+		if state.tutorialDone == true then
+			active = false
+			if overlay then
+				overlay.Visible = false
+			end
+			if goalChip then
+				goalChip.Visible = true
+			end
+		else
+			start()
+		end
+		setGoalText()
+		return
+	end
 	if not active then
 		setGoalText()
 		return
@@ -4597,13 +4963,32 @@ function Tutorial.init(appRef: any)
 	app.onPlot:Connect(onPlot)
 	app.onState:Connect(onState)
 
-	active = true
-	step = 1
-	updateArrow()
+	-- Hidden until the first state arrives, so a returning player never sees a
+	-- frame of the tutorial.
+	if overlay then
+		overlay.Visible = false
+	end
+	active = false
 
 	RunService.RenderStepped:Connect(function()
 		updateArrow()
 	end)
+end
+
+-- Settings -> SHOW TUTORIAL AGAIN. The flag is cleared first so a skip or a
+-- finish writes true again normally.
+function Tutorial.replay()
+	if not app then
+		return
+	end
+	started = true
+	doneSent = false
+	step = 1
+	if app.plot and app.plot.counts then
+		dropperBaseline = app.plot.counts.dropper or 0
+	end
+	coinBaseline = (app.state and app.state.coins) or 0
+	start()
 end
 
 return Tutorial
@@ -4638,7 +5023,7 @@ Config.OfflineEfficiency = 0.5     -- player earns half of the estimate while aw
 Config.OfflineMinSeconds = 300     -- do not pay a reward for very short gaps
 
 -- Progression ---------------------------------------------------------------
-Config.MaxRebirths = 20
+Config.MaxRebirths = 40
 Config.RebirthMultiplier = 1.5     -- permanent coin multiplier per rebirth
 Config.MaxPlotTier = 6
 
@@ -4715,6 +5100,8 @@ Config.MachineOrder = {
 	"conveyor", "dropper", "seller", "collector", "storage",
 	"upgrader2", "furnace", "washer", "painter", "upgrader5",
 	"booster", "upgrader10", "premiumDropper",
+	"splitter", "compactor", "qualityLab", "recycler",
+	"autoRepair", "upgrader20", "megaFurnace",
 }
 
 Config.Machines = {
@@ -4883,6 +5270,95 @@ Config.Machines = {
 		icon = "x10",
 		color = "Teal",
 	},
+	-- Second wave: each one does something the first thirteen cannot.
+	splitter = {
+		name = "Splitter",
+		kind = "splitter",
+		desc = "Cuts one part into two cheaper parts. More parts on the line.",
+		price = 9000,
+		growth = 1.22,
+		splitValue = 0.62,   -- each half is worth this much of the parent
+		maxLevel = 20,
+		upgradeGrowth = 1.6,
+		icon = "<>",
+		color = "Teal",
+	},
+	compactor = {
+		name = "Compactor",
+		kind = "compactor",
+		desc = "Presses parts for x2.5 value, but the line moves slower.",
+		price = 35000,
+		growth = 1.24,
+		multiplier = 2.5,
+		slowSpeed = 5,       -- parts move this fast after the press
+		maxLevel = 20,
+		upgradeGrowth = 1.65,
+		icon = "[]",
+		color = "SteelLight",
+	},
+	qualityLab = {
+		name = "Quality Lab",
+		kind = "lab",
+		desc = "Tests parts and moves them up one colour tier for x4 value.",
+		price = 150000,
+		growth = 1.26,
+		multiplier = 4,
+		maxLevel = 20,
+		upgradeGrowth = 1.65,
+		icon = "++",
+		color = "White",
+	},
+	recycler = {
+		name = "Recycler",
+		kind = "recycler",
+		desc = "Scraps idle parts on the plot for half their value, from anywhere.",
+		price = 500000,
+		growth = 1.27,
+		range = 40,
+		interval = 1.5,
+		scrapValue = 0.5,
+		maxLevel = 20,
+		upgradeGrowth = 1.6,
+		icon = "%%",
+		color = "Green",
+	},
+	autoRepair = {
+		name = "Auto-Repair",
+		kind = "repair",
+		desc = "Pushes stuck parts back onto the line and keeps conveyors quick.",
+		price = 1200000,
+		growth = 1.28,
+		interval = 1.8,
+		speedBonus = 0.05,
+		maxLevel = 20,
+		upgradeGrowth = 1.6,
+		icon = "++",
+		color = "Orange",
+	},
+	upgrader20 = {
+		name = "Second-Tier Upgrader x20",
+		kind = "processor",
+		desc = "The next rung after x10: multiplies each part by 20.",
+		price = 4000000,
+		growth = 1.29,
+		multiplier = 20,
+		maxLevel = 25,
+		upgradeGrowth = 1.65,
+		icon = "x20",
+		color = "Gold",
+	},
+	megaFurnace = {
+		name = "Mega Furnace",
+		kind = "processor",
+		desc = "The end of the upgrade chain: melts parts for x50 value.",
+		price = 20000000,
+		growth = 1.30,
+		multiplier = 50,
+		maxLevel = 25,
+		upgradeGrowth = 1.65,
+		icon = "XX",
+		color = "Orange",
+	},
 }
 
 -- Placement grid helpers ----------------------------------------------------
@@ -4900,7 +5376,11 @@ function Config.RebirthCost(rebirths: number): number
 	if rebirths >= Config.MaxRebirths then
 		return math.huge
 	end
-	return math.floor(5000 * (8 ^ rebirths))
+	-- Past rebirth 20 the cost still rises, but slower, so late rebirths stay
+	-- reachable while the multiplier keeps growing.
+	local head = math.min(rebirths, 20)
+	local tail = math.max(0, rebirths - 20)
+	return math.floor(5000 * (8 ^ head) * (3 ^ tail))
 end
 
 function Config.RebirthMultiplierFor(rebirths: number): number
@@ -4979,6 +5459,28 @@ Config.Monetization = {
 	},
 }
 
+-- Contracts ----------------------------------------------------------------
+-- Short goals on the plot. Progress is read from lifetime stats, so a claim
+-- can never be repeated: the id is written into profile.contracts.claimed.
+Config.Contracts = {
+	{ id = "parts500", text = "Produce 500 parts", stat = "partsSold", need = 500, reward = 5000 },
+	{ id = "coins10k", text = "Sell 10,000 coins", stat = "coinsEarned", need = 10000, reward = 15000 },
+	{ id = "machines8", text = "Own 8 machines", stat = "machines", need = 8, reward = 25000 },
+}
+
+-- Plot upgrades -------------------------------------------------------------
+-- Each level adds one column of pad on the +X side of the plot.
+Config.MaxPlotUpgrades = 2
+function Config.PlotUpgradeCost(tier: number, level: number): number
+	local t = math.clamp(math.floor(tier or 1), 1, Config.MaxPlotTier)
+	local l = math.max(0, math.floor(level or 0))
+	return math.floor(12000 * (6 ^ (t - 1)) * (10 ^ l))
+end
+
+-- Collect all ---------------------------------------------------------------
+Config.CollectAllLimit = 60          -- most parts one press may sell
+Config.CollectAllCooldown = 2        -- seconds between presses
+
 -- Rate limits (requests per window per player) ------------------------------
 Config.RateLimits = {
 	BuyMachine = { max = 20, window = 5 },
@@ -4988,6 +5490,11 @@ Config.RateLimits = {
 	ClaimPlot = { max = 5, window = 5 },
 	ClaimDaily = { max = 3, window = 5 },
 	ClaimQuest = { max = 6, window = 5 },
+	ClaimContract = { max = 4, window = 5 },
+	ExpandPlot = { max = 2, window = 5 },
+	CollectAll = { max = 2, window = 5 },
+	SetTutorialDone = { max = 4, window = 5 },
+	GetServerTop = { max = 4, window = 5 },
 	GetState = { max = 12, window = 5 },
 }
 
@@ -5341,6 +5848,119 @@ builders.booster = function(model: Model)
 	levelLabel(model, 4.3)
 end
 
+builders.splitter = function(model: Model)
+	local accent = Palette.Teal
+	deck(model, accent)
+	makePart(model, "Anvil", Vector3.new(2.4, 0.5, 2.4), CFrame.new(0, 0.9, 0), Palette.SteelDark, MATERIAL.Metal)
+	for i = -1, 1, 2 do
+		makePart(model, "Blade", Vector3.new(0.22, 1.3, 2.2), CFrame.new(i * 0.55, 1.7, 0), Palette.SteelLight, MATERIAL.Metal)
+		makePart(model, "Guard", Vector3.new(0.5, 0.35, 2.3), CFrame.new(i * 1.15, 2.15, 0), shade(accent, 0.8), MATERIAL.Metal)
+	end
+	makePart(model, "ChuteA", Vector3.new(0.7, 0.5, 1.0), CFrame.new(-1.2, 1.25, -1.1), Palette.Steel, MATERIAL.Metal)
+	makePart(model, "ChuteB", Vector3.new(0.7, 0.5, 1.0), CFrame.new(1.2, 1.25, -1.1), Palette.Steel, MATERIAL.Metal)
+	local moving = makePart(model, "Moving", Vector3.new(1.5, 0.16, 0.3), CFrame.new(0, 1.55, 0), Palette.White, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(0.3, 0.9, 0.3), CFrame.new(0, 1.75, -1.15), accent, "Guide")
+	glow(model, Vector3.new(2.0, 0.12, 2.0), CFrame.new(0, 0.58, 0), accent)
+	levelLabel(model, 2.5)
+end
+
+builders.compactor = function(model: Model)
+	local accent = Palette.SteelLight
+	deck(model, accent)
+	for i = -1, 1, 2 do
+		makePart(model, "Column", Vector3.new(0.5, 2.8, 0.7), CFrame.new(i * 1.35, 1.9, 0), Palette.SteelDark, MATERIAL.Metal)
+	end
+	makePart(model, "Crossbeam", Vector3.new(3.1, 0.5, 0.8), CFrame.new(0, 3.15, 0), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "Anvil", Vector3.new(2.5, 0.5, 2.4), CFrame.new(0, 0.85, 0), Palette.Steel, MATERIAL.Metal)
+	makePart(model, "Piston", Vector3.new(0.5, 1.0, 0.5), CFrame.new(0, 2.6, 0), Palette.Orange, MATERIAL.Metal)
+	local moving = makePart(model, "Moving", Vector3.new(2.2, 0.4, 2.2), CFrame.new(0, 2.25, 0), Palette.White, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.3, 0.1, 2.3), CFrame.new(0, 1.15, 0), Palette.Orange, "Heat")
+	levelLabel(model, 3.5)
+end
+
+builders.qualityLab = function(model: Model)
+	local accent = Palette.White
+	deck(model, accent)
+	makePart(model, "Bench", Vector3.new(3.0, 0.7, 1.6), CFrame.new(0, 1.05, 0.8), Palette.SteelLight, MATERIAL.Metal)
+	makePart(model, "Ark", Vector3.new(1.0, 2.0, 1.0), CFrame.new(-1.25, 2.2, 0.8), Palette.Panel, MATERIAL.Metal)
+	makePart(model, "Monitor", Vector3.new(0.12, 0.6, 0.9), CFrame.new(-0.7, 2.4, 0.8), Palette.Teal, MATERIAL.Neon)
+	for i = -1, 1, 2 do
+		makePart(model, "Post", Vector3.new(0.3, 2.6, 0.3), CFrame.new(i * 1.4, 1.9, -0.7), Palette.SteelDark, MATERIAL.Metal)
+	end
+	makePart(model, "Header", Vector3.new(3.1, 0.35, 0.6), CFrame.new(0, 3.15, -0.7), Palette.SteelDark, MATERIAL.Metal)
+	local moving = makePart(model, "Moving", Vector3.new(2.1, 0.14, 0.3), CFrame.new(0, 2.2, -0.7), Palette.Teal, MATERIAL.Neon)
+	moving.CastShadow = false
+	glow(model, Vector3.new(2.4, 0.6, 0.12), CFrame.new(0, 1.7, -0.55), accent, "Scan")
+	glow(model, Vector3.new(2.6, 0.1, 2.6), CFrame.new(0, 0.58, 0), accent)
+	levelLabel(model, 3.4)
+end
+
+builders.recycler = function(model: Model)
+	local accent = Palette.Green
+	deck(model, accent)
+	makePart(model, "Drum", Vector3.new(2.3, 1.8, 2.3), CFrame.new(0, 1.6, 0), Palette.SteelDark, MATERIAL.Corroded)
+	makePart(model, "Hopper", Vector3.new(2.9, 0.7, 2.9), CFrame.new(0, 2.7, 0), Palette.SteelLight, MATERIAL.Metal)
+	makePart(model, "Mouth", Vector3.new(2.0, 0.8, 2.0), CFrame.new(0, 2.55, 0), Palette.Ink, MATERIAL.Metal)
+	makePart(model, "Pipe", Vector3.new(0.35, 1.1, 0.35), CFrame.new(1.3, 0.9, 1.2), Palette.Green, MATERIAL.Corroded)
+	for i = -1, 1, 2 do
+		makePart(model, "Tooth", Vector3.new(0.4, 0.3, 0.4), CFrame.new(i * 0.9, 1.9, -1.15), Palette.SteelLight, MATERIAL.Metal)
+	end
+	local moving = makePart(model, "Moving", Vector3.new(1.7, 0.2, 0.5), CFrame.new(0, 1.75, 1.1), Palette.Green, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(1.2, 0.14, 0.14), CFrame.new(0, 2.15, -1.18), accent, "Blade")
+	levelLabel(model, 3.35)
+end
+
+builders.autoRepair = function(model: Model)
+	local accent = Palette.Orange
+	deck(model, accent)
+	makePart(model, "Cabinet", Vector3.new(1.6, 1.8, 1.4), CFrame.new(-0.9, 1.4, 0.6), Palette.SteelDark, MATERIAL.Metal)
+	makePart(model, "Door", Vector3.new(1.2, 1.2, 0.12), CFrame.new(-0.9, 1.5, -0.12), Palette.Orange, MATERIAL.Metal)
+	makePart(model, "Column", Vector3.new(0.6, 2.6, 0.6), CFrame.new(1.1, 1.8, 0.6), Palette.Steel, MATERIAL.Metal)
+	makePart(model, "Elbow", Vector3.new(1.5, 0.5, 0.5), CFrame.new(0.5, 3.0, 0.6), Palette.Steel, MATERIAL.Metal)
+	local moving = makePart(model, "Moving", Vector3.new(0.45, 0.45, 1.5), CFrame.new(0.2, 2.75, -0.1), Palette.Gold, MATERIAL.Metal)
+	moving.CastShadow = false
+	glow(model, Vector3.new(0.4, 0.16, 0.4), CFrame.new(-1.2, 2.4, 0.4), accent, "Lamp")
+	glow(model, Vector3.new(2.6, 0.1, 2.6), CFrame.new(0, 0.58, 0), accent)
+	levelLabel(model, 3.55)
+end
+
+builders.upgrader20 = function(model: Model)
+	local accent = Palette.Gold
+	deck(model, accent)
+	makePart(model, "Chamber", Vector3.new(2.7, 2.4, 2.7), CFrame.new(0, 2.0, 0), Palette.Panel, MATERIAL.Metal)
+	makePart(model, "Lid", Vector3.new(3.0, 0.3, 3.0), CFrame.new(0, 3.45, 0), Palette.SteelLight, MATERIAL.Metal)
+	for _, y in ipairs({ 1.3, 2.2 }) do
+		glow(model, Vector3.new(3.0, 0.1, 3.0), CFrame.new(0, y, 0), accent, "Ring")
+	end
+	for i = -1, 1, 2 do
+		makePart(model, "Fin", Vector3.new(0.3, 1.4, 1.2), CFrame.new(i * 1.45, 2.0, 0), Palette.Gold, MATERIAL.Metal)
+	end
+	local moving = makePart(model, "Moving", Vector3.new(1.8, 0.3, 1.8), CFrame.new(0, 2.85, 0), Palette.Gold, MATERIAL.Neon)
+	moving.CastShadow = false
+	glow(model, Vector3.new(1.4, 0.5, 1.4), CFrame.new(0, 3.6, 0), Palette.White, "Core")
+	levelLabel(model, 3.95)
+end
+
+builders.megaFurnace = function(model: Model)
+	local accent = Palette.Orange
+	deck(model, accent)
+	makePart(model, "Shell", Vector3.new(3.4, 2.6, 3.2), CFrame.new(0, 1.9, 0.1), Palette.SteelDark, MATERIAL.Corroded)
+	makePart(model, "Mouth", Vector3.new(2.0, 0.5, 0.9), CFrame.new(0, 1.4, -1.4), Palette.Ink, MATERIAL.Metal)
+	glow(model, Vector3.new(1.7, 0.55, 0.3), CFrame.new(0, 1.45, -1.45), accent, "Fire")
+	makePart(model, "StackA", Vector3.new(0.9, 2.2, 0.9), CFrame.new(-0.95, 3.6, 0.7), Palette.SteelDark, MATERIAL.Corroded)
+	makePart(model, "StackB", Vector3.new(0.7, 1.5, 0.7), CFrame.new(0.95, 3.25, 0.7), Palette.SteelDark, MATERIAL.Corroded)
+	glow(model, Vector3.new(1.0, 0.2, 1.0), CFrame.new(-0.95, 4.75, 0.7), Palette.Gold, "Smoke")
+	for i = -1, 1, 2 do
+		makePart(model, "Brace", Vector3.new(0.25, 2.4, 0.25), CFrame.new(i * 1.7, 1.8, 1.35), Palette.Steel, MATERIAL.Metal)
+	end
+	local moving = makePart(model, "Moving", Vector3.new(2.4, 0.35, 0.3), CFrame.new(0, 1.7, -1.5), Palette.Gold, MATERIAL.Metal)
+	moving.CastShadow = false
+	levelLabel(model, 3.3)
+end
+
 local MOTION = {
 	conveyor = "slide",
 	dropper = "pump",
@@ -5355,6 +5975,13 @@ local MOTION = {
 	washer = "spin",
 	painter = "sweep",
 	booster = "spin",
+	splitter = "pump",
+	compactor = "pump",
+	qualityLab = "sweep",
+	recycler = "spin",
+	autoRepair = "sweep",
+	upgrader20 = "spin",
+	megaFurnace = "pump",
 }
 
 function MachineModel.getDef(machineType: string)
@@ -5437,6 +6064,151 @@ return MachineModel
       </Item>
       <Item class="ModuleScript" referent="19">
         <Properties>
+          <string name="Name">Progression</string>
+          <string name="Source"><![CDATA[--[[
+	Progression
+	-----------
+	Small pure rules that the server and the tests share. No Roblox services,
+	so runtime-check.py can load this file and test it without a game.
+
+	* tutorial flag: the tutorial shows once per player
+	* contracts: progress from lifetime stats, each id claimed once
+	* plot upgrades: level, cost and build grid
+	* collect all: how many parts one press may sell
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
+
+local Progression = {}
+
+function Progression.shouldShowTutorial(profile: any): boolean
+	if type(profile) ~= "table" then
+		return false
+	end
+	return profile.tutorialDone ~= true
+end
+
+function Progression.machineCount(profile: any, currentPlotMachines: number?): number
+	local count = tonumber(currentPlotMachines) or 0
+	if count > 0 then
+		return count
+	end
+	return tonumber(profile and profile.stats and profile.stats.machinesBought) or 0
+end
+
+function Progression.contractHave(profile: any, def: any, machineCount: number): number
+	if def.stat == "machines" then
+		return machineCount
+	end
+	local stats = (profile and profile.stats) or {}
+	return tonumber(stats[def.stat]) or 0
+end
+
+function Progression.contractClaimed(profile: any, id: string): boolean
+	local claimed = profile and profile.contracts and profile.contracts.claimed
+	return type(claimed) == "table" and claimed[id] == true
+end
+
+-- Returns a snapshot for the HUD: one entry per contract, in config order.
+function Progression.contractsSnapshot(profile: any, machineCount: number?): { any }
+	local count = Progression.machineCount(profile, machineCount)
+	local list = {}
+	for _, def in ipairs(Config.Contracts) do
+		local have = math.min(Progression.contractHave(profile, def, count), def.need)
+		local claimed = Progression.contractClaimed(profile, def.id)
+		table.insert(list, {
+			id = def.id,
+			text = def.text,
+			need = def.need,
+			have = have,
+			reward = def.reward,
+			claimed = claimed,
+			canClaim = (not claimed) and have >= def.need,
+		})
+	end
+	return list
+end
+
+-- Picks one contract by id. Returns reward or nil + message.
+function Progression.claimContract(profile: any, id: any, machineCount: number?): (number?, string?)
+	if type(id) ~= "string" then
+		return nil, "Bad contract."
+	end
+	local def = nil
+	for _, entry in ipairs(Config.Contracts) do
+		if entry.id == id then
+			def = entry
+			break
+		end
+	end
+	if not def then
+		return nil, "Unknown contract."
+	end
+	if Progression.contractClaimed(profile, id) then
+		return nil, "Already claimed."
+	end
+	local count = Progression.machineCount(profile, machineCount)
+	if Progression.contractHave(profile, def, count) < def.need then
+		return nil, "Not finished yet."
+	end
+	profile.contracts = profile.contracts or {}
+	profile.contracts.claimed = profile.contracts.claimed or {}
+	profile.contracts.claimed[id] = true
+	return def.reward, nil
+end
+
+function Progression.plotUpgradeLevel(profile: any, tier: number): number
+	local levels = profile and profile.plotUpgrades
+	local level = type(levels) == "table" and levels[tostring(tier)] or 0
+	return math.clamp(math.floor(tonumber(level) or 0), 0, Config.MaxPlotUpgrades)
+end
+
+function Progression.plotUpgradeCost(tier: number, level: number): number
+	return Config.PlotUpgradeCost(tier, level)
+end
+
+function Progression.nextPlotUpgradeCost(profile: any, tier: number): number
+	local level = Progression.plotUpgradeLevel(profile, tier)
+	if level >= Config.MaxPlotUpgrades then
+		return math.huge
+	end
+	return Progression.plotUpgradeCost(tier, level)
+end
+
+function Progression.canUpgradePlot(profile: any, tier: number): boolean
+	local level = Progression.plotUpgradeLevel(profile, tier)
+	if level >= Config.MaxPlotUpgrades then
+		return false
+	end
+	return (tonumber(profile and profile.coins) or 0) >= Progression.plotUpgradeCost(tier, level)
+end
+
+function Progression.plotBuildGrid(tier: number, level: number): number
+	local def = Config.Plots[math.clamp(math.floor(tier or 1), 1, Config.MaxPlotTier)] or Config.Plots[1]
+	return def.grid + math.clamp(math.floor(level or 0), 0, Config.MaxPlotUpgrades)
+end
+
+-- One press may sell at most Config.CollectAllLimit parts, never more than
+-- the plot holds.
+function Progression.collectBudget(count: number): number
+	local n = math.max(0, math.floor(tonumber(count) or 0))
+	return math.min(n, Config.CollectAllLimit)
+end
+
+function Progression.collectReady(lastPress: number?, now: number): boolean
+	if not lastPress then
+		return true
+	end
+	return (now - lastPress) >= Config.CollectAllCooldown
+end
+
+return Progression
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="20">
+        <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[--[[
 	Remotes
@@ -5464,6 +6236,11 @@ Remotes.Definitions = {
 	ClaimPlot = "Function",
 	ClaimDaily = "Function",
 	ClaimQuest = "Function",
+	ClaimContract = "Function",
+	ExpandPlot = "Function",
+	CollectAll = "Function",
+	SetTutorialDone = "Function",
+	GetServerTop = "Function",
 	GetLeaderboard = "Function",
 	-- Server -> client
 	StateSync = "Event",
@@ -5520,7 +6297,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">Util</string>
           <string name="Source"><![CDATA[--[[
@@ -5669,15 +6446,15 @@ return Util
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="21">
+  <Item class="ServerScriptService" referent="22">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="22">
+    <Item class="Folder" referent="23">
       <Properties>
         <string name="Name">PixelFactoryTycoon</string>
       </Properties>
-      <Item class="Script" referent="23">
+      <Item class="Script" referent="24">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -5700,6 +6477,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
+local Progression = require(ReplicatedStorage.PixelFactoryTycoon.Progression)
 local Remotes = require(ReplicatedStorage.PixelFactoryTycoon.Remotes)
 
 local Services = script.Parent.Services
@@ -5713,6 +6491,7 @@ local LeaderboardService = require(Services.LeaderboardService)
 
 local limiter = Util.newRateLimiter(Config.RateLimits)
 local joined = {} -- [userId] = true once a session is fully started
+local lastCollect = {} -- [userId] = clock of the last collect-all press
 
 local function notify(player: Player, title: string, text: string, kind: string?)
 	local remote = Remotes.get("Notify")
@@ -5787,6 +6566,39 @@ local function installHandlers()
 		return { ok = ok, message = message }
 	end)
 
+	handler("ClaimContract", function(player: Player, _profile: any, id: any)
+		local ok, message = EconomyService.claimContract(player, id)
+		return { ok = ok, message = message }
+	end)
+
+	handler("ExpandPlot", function(player: Player, _profile: any)
+		local ok, message = PlotService.expandPlot(player)
+		return { ok = ok, message = message }
+	end)
+
+	handler("CollectAll", function(player: Player, _profile: any)
+		local now = os.clock()
+		if not Progression.collectReady(lastCollect[player.UserId], now) then
+			return { ok = false, message = "Wait a moment before collecting again." }
+		end
+		lastCollect[player.UserId] = now
+		local result = PartService.collectAll(player)
+		if not result.ok then
+			return { ok = false, message = result.message }
+		end
+		EconomyService.pushState(player, true)
+		return { ok = true, message = result.message, parts = result.parts, coins = result.coins }
+	end)
+
+	handler("SetTutorialDone", function(player: Player, _profile: any, done: any)
+		local ok, message = EconomyService.setTutorialDone(player, done)
+		return { ok = ok, message = message }
+	end)
+
+	handler("GetServerTop", function(_player: Player, _profile: any)
+		return { ok = true, list = LeaderboardService.serverTop(5) }
+	end)
+
 	handler("GetLeaderboard", function(_player: Player, _profile: any)
 		return { ok = true, list = LeaderboardService.fetch() }
 	end)
@@ -5849,6 +6661,7 @@ end
 
 Players.PlayerRemoving:Connect(function(player)
 	joined[player.UserId] = nil
+	lastCollect[player.UserId] = nil
 	limiter:clear(player.UserId)
 	local profile = DataService.get(player)
 	if profile then
@@ -5895,11 +6708,11 @@ print(string.format("[PFT] Pixel Factory Tycoon %s ready. Plots: %d", Config.Ver
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="24">
+      <Item class="Folder" referent="25">
         <Properties>
           <string name="Name">Services</string>
         </Properties>
-        <Item class="ModuleScript" referent="25">
+        <Item class="ModuleScript" referent="26">
           <Properties>
             <string name="Name">AchievementService</string>
             <string name="Source"><![CDATA[--[[
@@ -5961,7 +6774,7 @@ return AchievementService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="26">
+        <Item class="ModuleScript" referent="27">
           <Properties>
             <string name="Name">DataService</string>
             <string name="Source"><![CDATA[--[[
@@ -6028,6 +6841,9 @@ local function newProfile(userId: number, name: string)
 		},
 		daily = { lastDay = 0, streak = 0 },
 		quests = { day = 0, list = {} },
+		tutorialDone = false,
+		contracts = { claimed = {} },
+		plotUpgrades = {},
 		achievements = {},
 		passes = {},
 		processedReceipts = {},
@@ -6358,7 +7174,7 @@ return DataService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="27">
+        <Item class="ModuleScript" referent="28">
           <Properties>
             <string name="Name">EconomyService</string>
             <string name="Source"><![CDATA[--[[
@@ -6380,6 +7196,7 @@ local Remotes = require(ReplicatedStorage.PixelFactoryTycoon.Remotes)
 local QuestService = require(script.Parent.QuestService)
 local AchievementService = require(script.Parent.AchievementService)
 local DataService = require(script.Parent.DataService)
+local Progression = require(ReplicatedStorage.PixelFactoryTycoon.Progression)
 
 local EconomyService = {}
 
@@ -6407,6 +7224,21 @@ function EconomyService.saleMultiplier(profile: any): number
 	return multiplier
 end
 
+-- Machines the player has on their current plot, read from the saved builds.
+local function machineCountFor(profile: any): number
+	local tier = profile.currentPlot or 1
+	local builds = profile.builds and profile.builds[tier]
+	local count = 0
+	if type(builds) == "table" then
+		for _ in pairs(builds) do
+			count += 1
+		end
+	end
+	return count
+end
+
+EconomyService.machineCountFor = machineCountFor
+
 function EconomyService.buildState(profile: any)
 	local rebirths = profile.rebirths or 0
 	local cost = Config.RebirthCost(rebirths)
@@ -6423,6 +7255,9 @@ function EconomyService.buildState(profile: any)
 		achievements = AchievementService.snapshot(profile),
 		achievementCount = AchievementService.count(profile),
 		daily = daily,
+		tutorialDone = profile.tutorialDone == true,
+		contracts = Progression.contractsSnapshot(profile, machineCountFor(profile)),
+		plotUpgrades = profile.plotUpgrades or {},
 		passes = profile.passes or {},
 		stats = profile.stats,
 		production = profile.production or 0,
@@ -6642,6 +7477,34 @@ function EconomyService.rebirth(player: Player): (boolean, string)
 	return true, "Rebirth complete"
 end
 
+function EconomyService.claimContract(player: Player, id: any): (boolean, string)
+	local profile = DataService.get(player)
+	if not profile then
+		return false, "Profile not ready."
+	end
+	local reward, err = Progression.claimContract(profile, id, machineCountFor(profile))
+	if not reward then
+		return false, err or "Could not claim."
+	end
+	EconomyService.grantCoins(player, reward, nil)
+	notify(player, "CONTRACT COMPLETE", "+" .. Util.formatNumber(reward) .. " coins", "gold")
+	EconomyService.pushState(player, true)
+	task.spawn(DataService.save, player, false)
+	return true, "+" .. Util.formatNumber(reward) .. " coins"
+end
+
+-- The tutorial flag is saved like any other profile field, so it shows once.
+function EconomyService.setTutorialDone(player: Player, done: any): (boolean, string)
+	local profile = DataService.get(player)
+	if not profile then
+		return false, "Profile not ready."
+	end
+	profile.tutorialDone = done == true
+	EconomyService.pushState(player, true)
+	task.spawn(DataService.save, player, false)
+	return true, done == true and "Tutorial saved." or "Tutorial will show again."
+end
+
 function EconomyService.init()
 	EconomyService.startTicker()
 end
@@ -6650,7 +7513,7 @@ return EconomyService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="28">
+        <Item class="ModuleScript" referent="29">
           <Properties>
             <string name="Name">LeaderboardService</string>
             <string name="Source"><![CDATA[--[[
@@ -6801,6 +7664,41 @@ function LeaderboardService.fetch(): { any }
 	return list
 end
 
+-- Top factories in this server only, read from live profiles.
+function LeaderboardService.serverTop(count: number?): { any }
+	local limit = math.clamp(math.floor(tonumber(count) or 5), 1, 20)
+	local list = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		local profile = DataService.get(player)
+		if profile then
+			local machines = 0
+			local builds = profile.builds and profile.builds[profile.currentPlot or 1]
+			if type(builds) == "table" then
+				for _ in pairs(builds) do
+					machines += 1
+				end
+			end
+			table.insert(list, {
+				userId = player.UserId,
+				name = player.DisplayName or player.Name,
+				rebirths = math.floor(tonumber(profile.rebirths) or 0),
+				coins = math.floor(tonumber(profile.coins) or 0),
+				machines = machines,
+			})
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.rebirths ~= b.rebirths then
+			return a.rebirths > b.rebirths
+		end
+		return a.coins > b.coins
+	end)
+	while #list > limit do
+		table.remove(list)
+	end
+	return list
+end
+
 function LeaderboardService.broadcast()
 	local list = LeaderboardService.fetch()
 	local remote = Remotes.get("LeaderboardSync")
@@ -6826,7 +7724,7 @@ return LeaderboardService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="29">
+        <Item class="ModuleScript" referent="30">
           <Properties>
             <string name="Name">MonetizationService</string>
             <string name="Source"><![CDATA[--[[
@@ -6983,7 +7881,7 @@ return MonetizationService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="30">
+        <Item class="ModuleScript" referent="31">
           <Properties>
             <string name="Name">PartService</string>
             <string name="Source"><![CDATA[--[[
@@ -7011,6 +7909,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Remotes = require(ReplicatedStorage.PixelFactoryTycoon.Remotes)
+local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
+local Progression = require(ReplicatedStorage.PixelFactoryTycoon.Progression)
 local WorldService = require(script.Parent.WorldService)
 local EconomyService = require(script.Parent.EconomyService)
 local DataService = require(script.Parent.DataService)
@@ -7118,6 +8018,41 @@ local function sellPart(plot: any, part: any, machine: any?, multiplier: number)
 	pushSaleFx(plot, Vector3.new(part.x, part.y, part.z), paid)
 end
 
+-- Splitter: one part becomes two cheaper parts. Both keep the machine id in
+-- their applied set, so a loop of belt cannot split the same part twice.
+local function splitPart(plot: any, parent: any, machine: any, share: number)
+	if not plot.parts then
+		return
+	end
+	if PartService.globalCount >= Config.MaxPartsGlobal then
+		return
+	end
+	if (plot.partCount or 0) >= Config.MaxPartsPerPlot then
+		return
+	end
+	local child = getPart()
+	PartService.nextId += 1
+	child.id = PartService.nextId
+	child.plot = plot
+	child.x = parent.x + (parent.dz or 0) * 1.1
+	child.z = parent.z - (parent.dx or 0) * 1.1
+	child.y = parent.y
+	child.dx, child.dz = dirVector(machine.dir)
+	child.speed = parent.speed
+	child.value = parent.value * share
+	child.color = colorIndexFor(child.value)
+	child.applied = { [machine.id] = true }
+	child.moving = true
+	child.idle = 0
+	child.lastCellKey = ""
+	child.spawnX = machine.x
+	child.spawnZ = machine.z
+	plot.partMap[child.id] = child
+	plot.partCount = (plot.partCount or 0) + 1
+	PartService.globalCount += 1
+	table.insert(plot.parts, child)
+end
+
 local function applyMachine(plot: any, part: any, machine: any)
 	local def = machine.def
 	local kind = def.kind
@@ -7137,6 +8072,45 @@ local function applyMachine(plot: any, part: any, machine: any)
 		part.value = part.value * machineMultiplier(machine)
 		part.color = colorIndexFor(part.value)
 		markRunning(machine, 0.9)
+		return
+	end
+
+	if kind == "splitter" then
+		if part.applied[machine.id] then
+			return
+		end
+		part.applied[machine.id] = true
+		local share = (def.splitValue or 0.62) * (1 + 0.05 * ((machine.level or 1) - 1))
+		splitPart(plot, part, machine, share)
+		part.value *= share
+		part.color = colorIndexFor(part.value)
+		markRunning(machine, 1.1)
+		return
+	end
+
+	if kind == "compactor" then
+		if part.applied[machine.id] then
+			return
+		end
+		part.applied[machine.id] = true
+		part.value = part.value * machineMultiplier(machine)
+		part.color = colorIndexFor(part.value)
+		-- The press is slow: every part that leaves it crawls to the seller.
+		local slow = (def.slowSpeed or 5) + 0.25 * ((machine.level or 1) - 1)
+		part.speed = math.min(part.speed or slow, slow)
+		markRunning(machine, 0.9)
+		return
+	end
+
+	if kind == "lab" then
+		if part.applied[machine.id] then
+			return
+		end
+		part.applied[machine.id] = true
+		part.value = part.value * machineMultiplier(machine)
+		-- A lab certifies the part one colour tier higher.
+		part.color = math.clamp((part.color or 1) + 1, 1, #Config.PartValueColors)
+		markRunning(machine, 1.0)
 		return
 	end
 
@@ -7215,7 +8189,8 @@ end
 
 local function parkPart(plot: any, part: any)
 	local half = plot.size / 2
-	local localX = math.clamp(part.x - plot.origin.X, -half + 1, half - 1)
+	local halfX = half + math.max(0, (plot.buildGrid or plot.grid) - plot.grid) * Config.CellSize / 2
+	local localX = math.clamp(part.x - plot.origin.X, -halfX + 1, halfX - 1)
 	local localZ = math.clamp(part.z - plot.origin.Z, -half + 1, half - 1)
 	part.x = plot.origin.X + localX
 	part.z = plot.origin.Z + localZ
@@ -7281,6 +8256,63 @@ local function updateStorage(plot: any, machine: any, dt: number)
 	end
 end
 
+local function updateRecycler(plot: any, machine: any, dt: number)
+	machine.recycleAccum = (machine.recycleAccum or 0) + dt
+	local interval = math.max(0.4, (machine.def.interval or 1.5) - 0.04 * ((machine.level or 1) - 1))
+	if machine.recycleAccum < interval then
+		return
+	end
+	machine.recycleAccum = 0
+
+	local base = WorldService.cellToWorld(plot, machine.x, machine.z)
+	local range = machine.def.range or 40
+	local best = nil
+	local bestDistance = math.huge
+	for _, part in ipairs(plot.parts) do
+		if not part.moving and (part.idle or 0) > 0.5 then
+			local dist = (Vector3.new(part.x, 0, part.z) - Vector3.new(base.X, 0, base.Z)).Magnitude
+			if dist <= range and dist < bestDistance then
+				bestDistance = dist
+				best = part
+			end
+		end
+	end
+	if best then
+		local scrap = (machine.def.scrapValue or 0.5) * (1 + 0.05 * ((machine.level or 1) - 1))
+		sellPart(plot, best, machine, scrap)
+		recyclePart(best)
+		for i = #plot.parts, 1, -1 do
+			if plot.parts[i] == best then
+				table.remove(plot.parts, i)
+				break
+			end
+		end
+	end
+end
+
+local function updateRepair(plot: any, machine: any, dt: number)
+	machine.repairAccum = (machine.repairAccum or 0) + dt
+	local interval = math.max(0.5, (machine.def.interval or 1.8) - 0.04 * ((machine.level or 1) - 1))
+	if machine.repairAccum < interval then
+		return
+	end
+	machine.repairAccum = 0
+	local dx, dz = dirVector(machine.dir)
+	local revived = 0
+	for _, part in ipairs(plot.parts) do
+		if revived >= 3 then
+			break
+		end
+		if not part.moving then
+			revivePart(plot, part, dx, dz)
+			revived += 1
+		end
+	end
+	if revived > 0 then
+		markRunning(machine, 1.0)
+	end
+end
+
 local function updatePlot(plot: any, dt: number)
 	-- 1. spawners and utility machines
 	for _, machine in ipairs(plot.machineList) do
@@ -7291,12 +8323,18 @@ local function updatePlot(plot: any, dt: number)
 			updateCollector(plot, machine, dt)
 		elseif kind == "storage" then
 			updateStorage(plot, machine, dt)
+		elseif kind == "recycler" then
+			updateRecycler(plot, machine, dt)
+		elseif kind == "repair" then
+			updateRepair(plot, machine, dt)
 		end
 	end
 
 	-- 2. move every part one step
 	local grid = plot.grid
 	local half = plot.size / 2
+	local extra = math.max(0, (plot.buildGrid or grid) - grid) * Config.CellSize
+	local halfX = half + extra / 2
 	local i = 1
 	while i <= #plot.parts do
 		local part = plot.parts[i]
@@ -7306,7 +8344,7 @@ local function updatePlot(plot: any, dt: number)
 
 			local localX = part.x - plot.origin.X
 			local localZ = part.z - plot.origin.Z
-			if math.abs(localX) > half or math.abs(localZ) > half then
+			if math.abs(localX) > halfX or math.abs(localZ) > half then
 				parkPart(plot, part)
 			else
 				local cx, cz, inside = WorldService.worldToCell(plot, Vector3.new(part.x, 0, part.z))
@@ -7435,11 +8473,58 @@ local function updateProduction()
 	end
 end
 
+-- Manual "collect all": sells idle parts on the player's own plot, using the
+-- same credit path and plot bonus as a seller. One press sells at most
+-- Config.CollectAllLimit parts.
+function PartService.collectAll(player: Player): any
+	local plot = nil
+	for _, candidate in pairs(PartService.activePlots) do
+		if candidate.ownerUserId == player.UserId then
+			plot = candidate
+			break
+		end
+	end
+	if not plot then
+		return { ok = false, message = "You do not have a plot." }
+	end
+
+	local budget = Progression.collectBudget(#plot.parts)
+	local sold = 0
+	local coins = 0
+	local i = #plot.parts
+	while i >= 1 and sold < budget do
+		local part = plot.parts[i]
+		if not part.moving and (part.idle or 0) >= 0.5 then
+			local paid = EconomyService.creditSale(player, part.value, plot.def.bonus)
+			if paid > 0 then
+				sold += 1
+				coins += paid
+				pushSaleFx(plot, Vector3.new(part.x, part.y, part.z), paid)
+				recyclePart(part)
+				table.remove(plot.parts, i)
+			end
+		end
+		i -= 1
+	end
+
+	if sold == 0 then
+		return { ok = false, message = "No parts to collect." }
+	end
+	return {
+		ok = true,
+		message = string.format("Collected %d parts for %s coins", sold, Util.formatNumber(coins)),
+		parts = sold,
+		coins = coins,
+	}
+end
+
 function PartService.refreshPlot(plot: any)
 	local boost = 0
 	for _, machine in ipairs(plot.machineList) do
 		if machine.def.kind == "booster" then
 			boost += (machine.def.speedBonus or 0.08) * (machine.level or 1)
+		elseif machine.def.kind == "repair" then
+			boost += (machine.def.speedBonus or 0.05) * (machine.level or 1)
 		end
 	end
 	plot.boosterSpeed = math.min(boost, 1.0)
@@ -7537,7 +8622,7 @@ return PartService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="31">
+        <Item class="ModuleScript" referent="32">
           <Properties>
             <string name="Name">PlotService</string>
             <string name="Source"><![CDATA[--[[
@@ -7560,6 +8645,7 @@ local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Remotes = require(ReplicatedStorage.PixelFactoryTycoon.Remotes)
 local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
 local MachineModel = require(ReplicatedStorage.PixelFactoryTycoon.MachineModel)
+local Progression = require(ReplicatedStorage.PixelFactoryTycoon.Progression)
 
 local WorldService = require(script.Parent.WorldService)
 local PartService = require(script.Parent.PartService)
@@ -7612,6 +8698,17 @@ local function requestSave(player: Player)
 	end)
 end
 
+-- Applies the saved plot width to this pad. Existing machine cells never move
+-- because the base grid (the coordinate mapping) does not change.
+local function applyBuildGrid(plot: any, profile: any)
+	local level = Progression.plotUpgradeLevel(profile, plot.tier)
+	plot.buildGrid = Progression.plotBuildGrid(plot.tier, level)
+	plot.upgradeLevel = level
+	if level > 0 then
+		WorldService.widenPlot(plot, level)
+	end
+end
+
 local function plotStateFor(player: Player, profile: any)
 	local plot = PlotService.playerPlots[player.UserId]
 	local available = {}
@@ -7634,6 +8731,10 @@ local function plotStateFor(player: Player, profile: any)
 		return {
 			plotIndex = nil,
 			grid = 0,
+			buildGrid = 0,
+			upgradeLevel = 0,
+			upgradeCost = 0,
+			maxUpgrades = Config.MaxPlotUpgrades,
 			cellSize = Config.CellSize,
 			machines = {},
 			counts = {},
@@ -7662,11 +8763,16 @@ local function plotStateFor(player: Player, profile: any)
 		ownedPlots[tier] = profile.plots[tier] == true
 	end
 
+	local upgradeLevel = Progression.plotUpgradeLevel(profile, plot.tier)
 	return {
 		plotIndex = plot.index,
 		tier = plot.tier,
 		tierName = plot.def.name,
 		grid = plot.grid,
+		buildGrid = plot.buildGrid or plot.grid,
+		upgradeLevel = upgradeLevel,
+		upgradeCost = Progression.nextPlotUpgradeCost(profile, plot.tier),
+		maxUpgrades = Config.MaxPlotUpgrades,
 		cellSize = Config.CellSize,
 		originX = plot.origin.X,
 		originZ = plot.origin.Z,
@@ -7719,7 +8825,8 @@ local function spawnSavedMachines(player: Player, profile: any, plot: any)
 		if type(data) == "table" and Config.Machines[data.type] then
 			local x = tonumber(data.x) or 0
 			local z = tonumber(data.z) or 0
-			if x >= 1 and x <= plot.grid and z >= 1 and z <= plot.grid and not plot.machines[key] then
+			local maxX = plot.buildGrid or plot.grid
+			if x >= 1 and x <= maxX and z >= 1 and z <= plot.grid and not plot.machines[key] then
 				local dir = dirOk(data.dir)
 				local model = MachineModel.build(data.type, WorldService.machineCFrame(plot, x, z, dir), data.level or 1)
 				if model then
@@ -7841,6 +8948,7 @@ local function claimInternal(player: Player, profile: any, plot: any)
 	profile.currentPlot = plot.index
 	profile.currentTier = plot.tier
 
+	applyBuildGrid(plot, profile)
 	spawnSavedMachines(player, profile, plot)
 	placeStarterKit(player, profile, plot)
 
@@ -7969,7 +9077,8 @@ function PlotService.buyMachine(player: Player, machineType: any, x: any, z: any
 	end
 	cellX = math.floor(cellX)
 	cellZ = math.floor(cellZ)
-	if cellX < 1 or cellX > plot.grid or cellZ < 1 or cellZ > plot.grid then
+	local maxX = plot.buildGrid or plot.grid
+	if cellX < 1 or cellX > maxX or cellZ < 1 or cellZ > plot.grid then
 		return false, "Outside the plot."
 	end
 	local key = cellKey(cellX, cellZ)
@@ -8022,6 +9131,42 @@ function PlotService.buyMachine(player: Player, machineType: any, x: any, z: any
 	EconomyService.checkAchievements(player)
 	requestSave(player)
 	return true, def.name .. " placed"
+end
+
+-- Spend coins to add one pad column. Saved per plot tier, so the next join
+-- rebuilds the same width.
+function PlotService.expandPlot(player: Player): (boolean, string)
+	local profile = DataService.get(player)
+	if not profile then
+		return false, "Profile not ready."
+	end
+	local plot = PlotService.playerPlots[player.UserId]
+	if not plot or plot.ownerUserId ~= player.UserId then
+		return false, "You do not have a plot."
+	end
+	local tier = plot.tier
+	local level = Progression.plotUpgradeLevel(profile, tier)
+	if level >= Config.MaxPlotUpgrades then
+		return false, "This plot is fully widened."
+	end
+	local cost = Progression.plotUpgradeCost(tier, level)
+	if (profile.coins or 0) < cost then
+		return false, "Need " .. Util.formatNumber(cost) .. " coins."
+	end
+	if not EconomyService.spendCoins(player, cost) then
+		return false, "Not enough coins."
+	end
+
+	profile.plotUpgrades = profile.plotUpgrades or {}
+	profile.plotUpgrades[tostring(tier)] = level + 1
+	plot.buildGrid = Progression.plotBuildGrid(tier, level + 1)
+	plot.upgradeLevel = level + 1
+	WorldService.widenPlot(plot, level + 1)
+	PartService.fx(player, { kind = "build", x = plot.buildGrid, z = 1 })
+	PlotService.pushPlot(player)
+	EconomyService.pushState(player, true)
+	requestSave(player)
+	return true, "Plot widened: " .. tostring(plot.buildGrid) .. " columns"
 end
 
 local function machineById(plot: any, machineId: any): any
@@ -8166,7 +9311,7 @@ return PlotService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="32">
+        <Item class="ModuleScript" referent="33">
           <Properties>
             <string name="Name">QuestService</string>
             <string name="Source"><![CDATA[--[[
@@ -8297,7 +9442,7 @@ return QuestService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="33">
+        <Item class="ModuleScript" referent="34">
           <Properties>
             <string name="Name">WorldService</string>
             <string name="Source"><![CDATA[--[[
@@ -8859,6 +10004,7 @@ function WorldService.createPlot(slot: number, tier: number, position: Vector3, 
 		tier = tier,
 		def = def,
 		grid = grid,
+		buildGrid = grid,
 		size = size,
 		origin = origin,
 		model = model,
@@ -8877,6 +10023,51 @@ function WorldService.createPlot(slot: number, tier: number, position: Vector3, 
 
 	WorldService.plots[slot] = plot
 	return plot
+end
+
+-- Plot upgrade: adds a walkable column of pad on the +X side, with its own
+-- grid line and neon edge, so the factory visibly grows. Columns are tagged
+-- with a level so a second call cannot build the same column twice.
+function WorldService.widenPlot(plot: any, level: number)
+	if not plot or not plot.model then
+		return
+	end
+	local cell = Config.CellSize
+	local size = plot.size
+	local origin = plot.origin
+	local tint = Palette[plot.def.tint] or Palette.Steel
+	local floorColor = lerpColor(Color3.fromRGB(150, 150, 154), tint, 0.18)
+
+	for lvl = 1, math.max(0, level) do
+		local built = false
+		for _, child in ipairs(plot.model:GetChildren()) do
+			if child:IsA("BasePart") and child:GetAttribute("PadExtension") == lvl then
+				built = true
+				break
+			end
+		end
+		if not built then
+			local x = origin.X + size / 2 + (lvl - 0.5) * cell
+			local deckPart = part(plot.model, "Deck", Vector3.new(cell, 0.6, size), CFrame.new(x, origin.Y - 0.3, origin.Z), floorColor, MAT.Concrete)
+			deckPart.CanQuery = false
+			deckPart:SetAttribute("PadExtension", lvl)
+
+			for _, edgeX in ipairs({ x - cell / 2 + 0.02, x + cell / 2 - 0.02 }) do
+				local line = part(plot.model, "GridLine", Vector3.new(0.12, 0.06, size), CFrame.new(edgeX, origin.Y + 0.02, origin.Z), Color3.fromRGB(70, 70, 76), MAT.Metal)
+				line.CanCollide = false
+				line:SetAttribute("PadExtension", lvl)
+			end
+
+			local neon = part(plot.model, "DeckEdge", Vector3.new(0.16, 0.16, size), CFrame.new(x + cell / 2, origin.Y + 0.08, origin.Z), tint, MAT.Neon)
+			neon.CanCollide = false
+			neon.CastShadow = false
+			neon:SetAttribute("PadExtension", lvl)
+
+			local rail = part(plot.model, "DeckRail", Vector3.new(0.22, 0.22, size), CFrame.new(x + cell / 2, origin.Y + 2.2, origin.Z), Palette.Steel, MAT.Metal)
+			rail.CanCollide = false
+			rail:SetAttribute("PadExtension", lvl)
+		end
+	end
 end
 
 function WorldService.updatePlotSign(plot: any)
@@ -8959,7 +10150,8 @@ function WorldService.worldToCell(plot: any, position: Vector3): (number, number
 	-- cell 1 is centred on fx = 1, so shift by half a cell before flooring
 	local cx = math.floor(fx + 0.5)
 	local cz = math.floor(fz + 0.5)
-	local inside = cx >= 1 and cx <= plot.grid and cz >= 1 and cz <= plot.grid
+	local maxX = plot.buildGrid or plot.grid
+	local inside = cx >= 1 and cx <= maxX and cz >= 1 and cz <= plot.grid
 	return cx, cz, inside
 end
 
@@ -9022,21 +10214,21 @@ return WorldService
       </Item>
     </Item>
   </Item>
-  <Item class="ServerStorage" referent="34">
+  <Item class="ServerStorage" referent="35">
     <Properties>
       <string name="Name">ServerStorage</string>
     </Properties>
-    <Item class="Folder" referent="35">
+    <Item class="Folder" referent="36">
       <Properties>
         <string name="Name">PixelFactoryTycoon</string>
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="36">
+  <Item class="StarterGui" referent="37">
     <Properties>
       <string name="Name">StarterGui</string>
     </Properties>
-    <Item class="ScreenGui" referent="37">
+    <Item class="ScreenGui" referent="38">
       <Properties>
         <string name="Name">PixelFactoryHUD</string>
         <bool name="ClipToDeviceSafeArea">true</bool>
@@ -9047,7 +10239,7 @@ return WorldService
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="38">
+    <Item class="ScreenGui" referent="39">
       <Properties>
         <string name="Name">PixelFactoryTutorial</string>
         <bool name="ClipToDeviceSafeArea">true</bool>
@@ -9059,19 +10251,19 @@ return WorldService
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="39">
+  <Item class="StarterPlayer" referent="40">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="40">
+    <Item class="StarterPlayerScripts" referent="41">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="41">
+      <Item class="Folder" referent="42">
         <Properties>
           <string name="Name">PixelFactoryTycoon</string>
         </Properties>
-        <Item class="LocalScript" referent="42">
+        <Item class="LocalScript" referent="43">
           <Properties>
             <string name="Name">ClientMain</string>
             <string name="Source"><![CDATA[--[[
@@ -9093,7 +10285,7 @@ App.init()
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="43">
+  <Item class="Workspace" referent="44">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="FilteringEnabled">true</bool>

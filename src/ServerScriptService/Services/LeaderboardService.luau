@@ -146,6 +146,41 @@ function LeaderboardService.fetch(): { any }
 	return list
 end
 
+-- Top factories in this server only, read from live profiles.
+function LeaderboardService.serverTop(count: number?): { any }
+	local limit = math.clamp(math.floor(tonumber(count) or 5), 1, 20)
+	local list = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		local profile = DataService.get(player)
+		if profile then
+			local machines = 0
+			local builds = profile.builds and profile.builds[profile.currentPlot or 1]
+			if type(builds) == "table" then
+				for _ in pairs(builds) do
+					machines += 1
+				end
+			end
+			table.insert(list, {
+				userId = player.UserId,
+				name = player.DisplayName or player.Name,
+				rebirths = math.floor(tonumber(profile.rebirths) or 0),
+				coins = math.floor(tonumber(profile.coins) or 0),
+				machines = machines,
+			})
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.rebirths ~= b.rebirths then
+			return a.rebirths > b.rebirths
+		end
+		return a.coins > b.coins
+	end)
+	while #list > limit do
+		table.remove(list)
+	end
+	return list
+end
+
 function LeaderboardService.broadcast()
 	local list = LeaderboardService.fetch()
 	local remote = Remotes.get("LeaderboardSync")

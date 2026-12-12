@@ -40,6 +40,8 @@ local goalText: TextLabel? = nil
 
 local step = 1
 local active = false
+local started = false
+local doneSent = false
 local dropperBaseline = 0
 local coinBaseline = 0
 
@@ -154,6 +156,16 @@ local function finish(reason: string)
 		return
 	end
 	active = false
+	-- The flag is saved on the server so the tutorial opens once, not on every
+	-- join. The Settings panel can clear it again.
+	if not doneSent and app then
+		doneSent = true
+		task.spawn(function()
+			pcall(function()
+				app.request("SetTutorialDone", true)
+			end)
+		end)
+	end
 	if overlay then
 		overlay.Visible = false
 	end
@@ -204,7 +216,41 @@ local function onPlot(plot)
 	setGoalText()
 end
 
+local function start()
+	if not overlay then
+		return
+	end
+	active = true
+	step = 1
+	doneSent = false
+	overlay.Visible = true
+	if goalChip then
+		goalChip.Visible = false
+	end
+	if cardText then
+		cardText.Text = STEPS[1].text
+	end
+	updateArrow()
+end
+
 local function onState(state)
+	-- Wait for the first real state, then show only when the save says so.
+	if not started then
+		started = true
+		if state.tutorialDone == true then
+			active = false
+			if overlay then
+				overlay.Visible = false
+			end
+			if goalChip then
+				goalChip.Visible = true
+			end
+		else
+			start()
+		end
+		setGoalText()
+		return
+	end
 	if not active then
 		setGoalText()
 		return
@@ -333,13 +379,32 @@ function Tutorial.init(appRef: any)
 	app.onPlot:Connect(onPlot)
 	app.onState:Connect(onState)
 
-	active = true
-	step = 1
-	updateArrow()
+	-- Hidden until the first state arrives, so a returning player never sees a
+	-- frame of the tutorial.
+	if overlay then
+		overlay.Visible = false
+	end
+	active = false
 
 	RunService.RenderStepped:Connect(function()
 		updateArrow()
 	end)
+end
+
+-- Settings -> SHOW TUTORIAL AGAIN. The flag is cleared first so a skip or a
+-- finish writes true again normally.
+function Tutorial.replay()
+	if not app then
+		return
+	end
+	started = true
+	doneSent = false
+	step = 1
+	if app.plot and app.plot.counts then
+		dropperBaseline = app.plot.counts.dropper or 0
+	end
+	coinBaseline = (app.state and app.state.coins) or 0
+	start()
 end
 
 return Tutorial

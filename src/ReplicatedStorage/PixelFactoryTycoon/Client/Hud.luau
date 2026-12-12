@@ -191,8 +191,38 @@ local function effectText(machine: any): string
 		return string.format("Collects within %d studs", math.floor((def.range or 14) + 1.5 * (level - 1)))
 	elseif def.kind == "storage" then
 		return string.format("Holds %d parts", math.floor((def.capacity or 25) + (def.capacityStep or 6) * (level - 1)))
+	elseif def.kind == "splitter" then
+		return string.format("Cuts 1 part into 2 at %d%% each", math.floor((def.splitValue or 0.62) * 100))
+	elseif def.kind == "compactor" then
+		return string.format("x%.1f value, belt slows to %d", (def.multiplier or 2.5) * (1 + 0.1 * (level - 1)), def.slowSpeed or 5)
+	elseif def.kind == "lab" then
+		return string.format("+1 colour tier, x%.1f value", (def.multiplier or 4) * (1 + 0.1 * (level - 1)))
+	elseif def.kind == "recycler" then
+		return string.format("Scraps idle parts for %d%% value", math.floor((def.scrapValue or 0.5) * 100))
+	elseif def.kind == "repair" then
+		return string.format("Revives stuck parts every %.1fs", math.max(0.6, (def.interval or 1.8) - 0.05 * (level - 1)))
 	end
 	return ""
+end
+
+-- Rough per machine income, used by the machine info panel. It is the plot
+-- average, clearly labelled, because the server owns the real numbers.
+local function machineInfo(machine: any): (string, string, string)
+	local def = Config.Machines[machine.type]
+	if not def then
+		return "-", "-", "-"
+	end
+	local count = math.max(#((app and app.plot and app.plot.machines) or {}), 1)
+	local perMinute = ((app and app.state and app.state.production) or 0) / count
+	local perSecond = perMinute / 60
+	local income = perMinute >= 1 and (Util.formatNumber(math.floor(perMinute)) .. " / MIN AVG") or "-"
+	local payback = "-"
+	local maxed = machine.level >= (def.maxLevel or 25)
+	if not maxed and perSecond > 0.01 then
+		payback = Util.formatClock(Config.MachineUpgradeCost(machine.type, machine.level) / perSecond)
+	end
+	local nextCost = maxed and "MAX LEVEL" or (Util.formatNumber(Config.MachineUpgradeCost(machine.type, machine.level)) .. " COINS")
+	return income, payback, nextCost
 end
 
 local function machineAt(x: number, z: number)
@@ -623,11 +653,49 @@ local function buildUpgrades(parent: Instance)
 	local selected = app.getMachine(app.selectedMachineId)
 	local order = 1
 
+	-- Plot growth: one pad column per level. The button is always shown when
+	-- the player owns the plot, even with no machine selected.
+	local widenButton = nil
+	if app.plot and app.plot.isOwner then
+		widenButton = Theme.button({
+			name = "Widen",
+			text = "WIDEN PLOT",
+			size = UDim2.new(1, 0, 0, 56),
+			color = P.Teal,
+			textColor = P.Ink,
+			textSize = 18,
+			layoutOrder = order,
+			parent = parent,
+		})
+		order += 1
+		widenButton.Activated:Connect(function()
+			local ok, result = app.request("ExpandPlot")
+			if ok then
+				Hud.toast("PLOT", (result and result.message) or "Plot widened.", "gold")
+				Hud.openPanel("upgrades")
+			end
+		end)
+	end
+
+	local function refreshWiden()
+		if not widenButton then
+			return
+		end
+		local cost = (app.plot and app.plot.upgradeCost) or math.huge
+		if cost == math.huge or cost == nil then
+			setButton(widenButton, "PLOT FULLY WIDENED", P.PanelLight, P.Grey)
+		else
+			local can = (app.state.coins or 0) >= cost
+			setButton(widenButton, "WIDEN PLOT  " .. Util.formatNumber(cost), can and P.Teal or P.PanelLight, can and P.Ink or P.Grey)
+		end
+	end
+	refreshWiden()
+
 	if selected then
 		local def = Config.Machines[selected.type]
 		local card = Theme.panel({
 			name = "Selected",
-			size = UDim2.new(1, 0, 0, 150),
+			size = UDim2.new(1, 0, 0, 206),
 			parent = parent,
 			color = P.InkSoft,
 			stroke = P.Gold,
@@ -651,13 +719,31 @@ local function buildUpgrades(parent: Instance)
 			textScaled = false,
 			parent = card,
 		})
+		local incomeLine = Theme.label({
+			text = "",
+			size = UDim2.new(1, -20, 0, 18),
+			position = UDim2.fromOffset(10, 58),
+			color = P.White,
+			textSize = 13,
+			textScaled = false,
+			parent = card,
+		})
+		local infoLine = Theme.label({
+			text = "",
+			size = UDim2.new(1, -20, 0, 18),
+			position = UDim2.fromOffset(10, 78),
+			color = P.Gold,
+			textSize = 13,
+			textScaled = false,
+			parent = card,
+		})
 		local maxed = selected.level >= (def.maxLevel or 25)
 		local upgradeCost = Config.MachineUpgradeCost(selected.type, selected.level)
 		local upgradeButton = Theme.button({
 			name = "Upgrade",
 			text = maxed and "MAX LEVEL" or ("UPGRADE " .. Util.formatNumber(upgradeCost)),
 			size = UDim2.new(0.58, -14, 0, 56),
-			position = UDim2.fromOffset(10, 72),
+			position = UDim2.fromOffset(10, 104),
 			color = P.Teal,
 			textColor = P.Ink,
 			textSize = 18,
@@ -667,7 +753,7 @@ local function buildUpgrades(parent: Instance)
 			name = "Remove",
 			text = "REMOVE",
 			size = UDim2.new(0.4, -12, 0, 56),
-			position = UDim2.new(0.6, 2, 0, 72),
+			position = UDim2.new(0.6, 2, 0, 104),
 			color = P.PanelLight,
 			textColor = P.Red,
 			textSize = 17,
@@ -676,7 +762,7 @@ local function buildUpgrades(parent: Instance)
 		Theme.label({
 			text = "Sell refunds half of the machine price.",
 			size = UDim2.new(1, -20, 0, 18),
-			position = UDim2.fromOffset(10, 133),
+			position = UDim2.fromOffset(10, 166),
 			color = P.Grey,
 			textSize = 12,
 			textScaled = false,
@@ -717,6 +803,9 @@ local function buildUpgrades(parent: Instance)
 			local cost = Config.MachineUpgradeCost(current.type, current.level)
 			local can = (app.state.coins or 0) >= cost
 			details.Text = effectText(current) .. "  |  cell " .. current.x .. "," .. current.z
+			local income, payback, nextText = machineInfo(current)
+			incomeLine.Text = "INCOME " .. income .. "   PAYBACK " .. payback
+			infoLine.Text = "NEXT UPGRADE " .. nextText
 			if current.level >= (Config.Machines[current.type].maxLevel or 25) then
 				setButton(upgradeButton, "MAX LEVEL", P.PanelLight, P.Grey)
 			else
@@ -725,6 +814,13 @@ local function buildUpgrades(parent: Instance)
 		end
 		refreshSelected()
 		panelSelectedRefresh = refreshSelected
+	end
+
+	local function refreshPanel()
+		refreshWiden()
+		if panelSelectedRefresh then
+			panelSelectedRefresh()
+		end
 	end
 
 	sectionTitle(parent, "YOUR MACHINES", order)
@@ -740,7 +836,7 @@ local function buildUpgrades(parent: Instance)
 			layoutOrder = order,
 			parent = parent,
 		})
-		return function() end
+		return refreshPanel
 	end
 
 	if #(app.plot.machines or {}) == 0 then
@@ -753,7 +849,7 @@ local function buildUpgrades(parent: Instance)
 			layoutOrder = order,
 			parent = parent,
 		})
-		return function() end
+		return refreshPanel
 	end
 
 	local list = {}
@@ -834,9 +930,7 @@ local function buildUpgrades(parent: Instance)
 				end
 			end
 		end
-		if panelSelectedRefresh then
-			panelSelectedRefresh()
-		end
+		refreshPanel()
 	end
 end
 
@@ -1021,13 +1115,41 @@ end
 local function buildQuests(parent: Instance)
 	local state = app.state
 	local daily = state.daily or {}
+
+	-- One tap for every idle part on your plot. The server keeps the same
+	-- checks as walking over them (owner, part cap, cooldown).
+	local collectCard = Theme.panel({
+		name = "Collect",
+		size = UDim2.new(1, 0, 0, 84),
+		parent = parent,
+		color = P.InkSoft,
+		stroke = P.Teal,
+		layoutOrder = 1,
+	})
+	local collectButton = Theme.button({
+		name = "CollectAll",
+		text = "COLLECT ALL",
+		size = UDim2.new(1, -20, 0, 56),
+		position = UDim2.fromOffset(10, 14),
+		color = P.Teal,
+		textColor = P.Ink,
+		textSize = 20,
+		parent = collectCard,
+	})
+	collectButton.Activated:Connect(function()
+		local ok, result = app.request("CollectAll")
+		if ok then
+			Hud.toast("COLLECT", (result and result.message) or "Parts collected.", "gold")
+		end
+	end)
+
 	local card = Theme.panel({
 		name = "Daily",
 		size = UDim2.new(1, 0, 0, 152),
 		parent = parent,
 		color = P.InkSoft,
 		stroke = P.Gold,
-		layoutOrder = 1,
+		layoutOrder = 2,
 	})
 	Theme.label({
 		text = "DAILY REWARD",
@@ -1105,11 +1227,11 @@ local function buildQuests(parent: Instance)
 		end
 	end)
 
-	sectionTitle(parent, "TODAY'S QUESTS", 2)
+	sectionTitle(parent, "TODAY'S QUESTS", 3)
 
 	local questRows = {}
 	for index, quest in ipairs(state.quests and state.quests.list or {}) do
-		local questCard = row(parent, 104, 2 + index, P.SteelDark)
+		local questCard = row(parent, 104, 4 + index, P.SteelDark)
 		Theme.label({
 			text = string.upper(quest.text),
 			size = UDim2.new(1, -150, 0, 24),
@@ -1172,6 +1294,62 @@ local function buildQuests(parent: Instance)
 		progressLabel.Text = string.format("%d / %d", quest.progress or 0, quest.target or 1)
 	end
 
+	-- Contracts: short goals that stay until the player claims them.
+	local contractList = app.state.contracts or {}
+	local contractRows = {}
+	sectionTitle(parent, "CONTRACTS", 9)
+	for index, contract in ipairs(contractList) do
+		local contractCard = row(parent, 84, 10 + index, P.SteelDark)
+		local contractLabel = Theme.label({
+			text = string.upper(contract.text or "CONTRACT"),
+			size = UDim2.new(1, -150, 0, 22),
+			position = UDim2.fromOffset(10, 6),
+			color = P.White,
+			textSize = 16,
+			parent = contractCard,
+		})
+		local contractProgress = Theme.label({
+			text = "",
+			size = UDim2.new(1, -150, 0, 18),
+			position = UDim2.fromOffset(10, 30),
+			color = P.Teal,
+			textSize = 13,
+			textScaled = false,
+			parent = contractCard,
+		})
+		local contractReward = Theme.label({
+			text = "+" .. Util.formatNumber(contract.reward or 0) .. " COINS",
+			size = UDim2.new(1, -150, 0, 18),
+			position = UDim2.fromOffset(10, 52),
+			color = P.Gold,
+			textSize = 13,
+			textScaled = false,
+			parent = contractCard,
+		})
+		local contractClaim = Theme.button({
+			name = "ClaimContract",
+			text = "CLAIM",
+			size = UDim2.fromOffset(124, 56),
+			position = UDim2.new(1, -132, 0, 14),
+			color = P.Gold,
+			textColor = P.Ink,
+			textSize = 16,
+			parent = contractCard,
+		})
+		contractClaim.Activated:Connect(function()
+			local ok = app.request("ClaimContract", contract.id)
+			if ok then
+				Hud.openPanel("quests")
+			end
+		end)
+		table.insert(contractRows, {
+			id = contract.id,
+			label = contractLabel,
+			progress = contractProgress,
+			claim = contractClaim,
+		})
+	end
+
 	return function()
 		local info = app.state.daily or {}
 		for day, box in ipairs(dayBoxes) do
@@ -1212,6 +1390,27 @@ local function buildQuests(parent: Instance)
 				setButton(entry.claim, "IN PROGRESS", P.PanelLight, P.Grey)
 			end
 		end
+
+		local contracts = app.state.contracts or {}
+		for _, entry in ipairs(contractRows) do
+			local current = nil
+			for _, item in ipairs(contracts) do
+				if item.id == entry.id then
+					current = item
+					break
+				end
+			end
+			if current then
+				entry.progress.Text = string.format("%d / %d", current.have or 0, current.need or 1)
+				if current.claimed then
+					setButton(entry.claim, "DONE", P.PanelLight, P.Grey)
+				elseif current.canClaim then
+					setButton(entry.claim, "CLAIM", P.Gold, P.Ink)
+				else
+					setButton(entry.claim, "IN PROGRESS", P.PanelLight, P.Grey)
+				end
+			end
+		end
 	end
 end
 
@@ -1238,7 +1437,7 @@ end
 local function buildSettings(parent: Instance)
 	local buttonsRow = Theme.panel({
 		name = "Links",
-		size = UDim2.new(1, 0, 0, 72),
+		size = UDim2.new(1, 0, 0, 132),
 		parent = parent,
 		color = P.InkSoft,
 		stroke = P.SteelDark,
@@ -1264,6 +1463,28 @@ local function buildSettings(parent: Instance)
 		})
 		button.Name = link[2]
 	end
+
+	-- The tutorial is stored per player, so it can be replayed on demand.
+	local replay = Theme.button({
+		name = "ReplayTutorial",
+		text = "SHOW TUTORIAL AGAIN",
+		size = UDim2.new(1, -10, 0, 56),
+		position = UDim2.fromOffset(5, 72),
+		color = P.Panel,
+		textColor = P.White,
+		textSize = 14,
+		parent = buttonsRow,
+	})
+	replay.Activated:Connect(function()
+		task.spawn(function()
+			app.request("SetTutorialDone", false)
+			local ok, Tutorial = pcall(require, script.Parent.Tutorial)
+			if ok and type(Tutorial) == "table" and Tutorial.replay then
+				Tutorial.replay()
+			end
+			Hud.closePanel()
+		end)
+	end)
 
 	sectionTitle(parent, "PASSES", 2)
 	local passInfo = {
@@ -1416,7 +1637,7 @@ local function buildLeaderboard(parent: Instance)
 		panelConnection = nil
 	end
 	Theme.label({
-		text = "Top factories by rebirths, then coins. Updates every two minutes.",
+		text = "Top factories by rebirths, then coins. The server list is live; the global list updates every two minutes.",
 		size = UDim2.new(1, 0, 0, 40),
 		color = P.Grey,
 		textSize = 13,
@@ -1426,6 +1647,81 @@ local function buildLeaderboard(parent: Instance)
 		parent = parent,
 	})
 
+	sectionTitle(parent, "THIS SERVER", 2)
+	local serverHolder = Theme.panel({
+		name = "ServerHolder",
+		size = UDim2.new(1, 0, 0, 60),
+		parent = parent,
+		color = P.Ink,
+		stroke = P.SteelDark,
+		shadow = false,
+		layoutOrder = 3,
+	})
+	local serverLoading = Theme.label({
+		text = "LOADING...",
+		size = UDim2.fromScale(1, 1),
+		color = P.Grey,
+		textSize = 15,
+		align = Enum.TextXAlignment.Center,
+		parent = serverHolder,
+	})
+
+	local function renderServer(list: any)
+		Theme.clear(serverHolder)
+		if type(list) ~= "table" or #list == 0 then
+			Theme.label({
+				text = "No factories in this server yet.",
+				size = UDim2.fromScale(1, 1),
+				color = P.Grey,
+				textSize = 15,
+				align = Enum.TextXAlignment.Center,
+				parent = serverHolder,
+			})
+			return
+		end
+		local count = math.min(#list, 5)
+		serverHolder.Size = UDim2.new(1, 0, 0, count * 40 + 8)
+		serverHolder.BackgroundTransparency = 1
+		local stroke = serverHolder:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Transparency = 1
+		end
+		local layout = Instance.new("UIListLayout")
+		layout.Padding = UDim.new(0, 3)
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+		layout.Parent = serverHolder
+		for index = 1, count do
+			local entry = list[index]
+			local rowFrame = Theme.panel({
+				name = "ServerRank" .. index,
+				size = UDim2.new(1, 0, 0, 37),
+				parent = serverHolder,
+				color = entry.userId == (player and player.UserId) and P.PanelLight or P.InkSoft,
+				stroke = P.SteelDark,
+				shadow = false,
+				layoutOrder = index,
+			})
+			Theme.label({
+				text = entry.name or "Player",
+				size = UDim2.new(1, -150, 1, 0),
+				position = UDim2.fromOffset(10, 0),
+				color = P.White,
+				textSize = 15,
+				parent = rowFrame,
+			})
+			Theme.label({
+				text = string.format("R%d  %s M", entry.rebirths or 0, Util.formatNumber(entry.machines or 0)),
+				size = UDim2.new(1, -150, 1, 0),
+				position = UDim2.fromOffset(10, 0),
+				color = P.Teal,
+				textSize = 14,
+				align = Enum.TextXAlignment.Right,
+				parent = rowFrame,
+			})
+		end
+	end
+
+	sectionTitle(parent, "GLOBAL TOP 50", 4)
 	local listHolder = Theme.panel({
 		name = "ListHolder",
 		size = UDim2.new(1, 0, 0, 60),
@@ -1433,7 +1729,7 @@ local function buildLeaderboard(parent: Instance)
 		color = P.Ink,
 		stroke = P.SteelDark,
 		shadow = false,
-		layoutOrder = 2,
+		layoutOrder = 5,
 	})
 	local loading = Theme.label({
 		text = "LOADING...",
@@ -1546,6 +1842,19 @@ local function buildLeaderboard(parent: Instance)
 	end)
 
 	app.fetchLeaderboard()
+
+	task.spawn(function()
+		local remote = app.remotes and app.remotes.GetServerTop
+		if not remote or not remote:IsA("RemoteFunction") then
+			return
+		end
+		local ok, result = pcall(remote.InvokeServer, remote)
+		if ok and type(result) == "table" and result.ok then
+			renderServer(result.list)
+		else
+			serverLoading.Text = "Server list unavailable."
+		end
+	end)
 
 	return function() end
 end
@@ -2068,7 +2377,8 @@ function Hud.refresh()
 	rebirthValue.Text = "R" .. tostring(state.rebirths or 0)
 
 	if app.plot and app.plot.tierName then
-		local text = string.upper(app.plot.tierName) .. "  " .. app.plot.grid .. "x" .. app.plot.grid
+		local grid = app.plot.buildGrid or app.plot.grid
+		local text = string.upper(app.plot.tierName) .. "  " .. grid .. "x" .. grid
 		if not app.plot.isOwner then
 			text = "WATCHING  " .. (app.plot.ownerName or "")
 		end

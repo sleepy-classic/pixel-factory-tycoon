@@ -18,6 +18,7 @@ local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Remotes = require(ReplicatedStorage.PixelFactoryTycoon.Remotes)
 local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
 local MachineModel = require(ReplicatedStorage.PixelFactoryTycoon.MachineModel)
+local Progression = require(ReplicatedStorage.PixelFactoryTycoon.Progression)
 
 local WorldService = require(script.Parent.WorldService)
 local PartService = require(script.Parent.PartService)
@@ -70,6 +71,17 @@ local function requestSave(player: Player)
 	end)
 end
 
+-- Applies the saved plot width to this pad. Existing machine cells never move
+-- because the base grid (the coordinate mapping) does not change.
+local function applyBuildGrid(plot: any, profile: any)
+	local level = Progression.plotUpgradeLevel(profile, plot.tier)
+	plot.buildGrid = Progression.plotBuildGrid(plot.tier, level)
+	plot.upgradeLevel = level
+	if level > 0 then
+		WorldService.widenPlot(plot, level)
+	end
+end
+
 local function plotStateFor(player: Player, profile: any)
 	local plot = PlotService.playerPlots[player.UserId]
 	local available = {}
@@ -92,6 +104,10 @@ local function plotStateFor(player: Player, profile: any)
 		return {
 			plotIndex = nil,
 			grid = 0,
+			buildGrid = 0,
+			upgradeLevel = 0,
+			upgradeCost = 0,
+			maxUpgrades = Config.MaxPlotUpgrades,
 			cellSize = Config.CellSize,
 			machines = {},
 			counts = {},
@@ -120,11 +136,16 @@ local function plotStateFor(player: Player, profile: any)
 		ownedPlots[tier] = profile.plots[tier] == true
 	end
 
+	local upgradeLevel = Progression.plotUpgradeLevel(profile, plot.tier)
 	return {
 		plotIndex = plot.index,
 		tier = plot.tier,
 		tierName = plot.def.name,
 		grid = plot.grid,
+		buildGrid = plot.buildGrid or plot.grid,
+		upgradeLevel = upgradeLevel,
+		upgradeCost = Progression.nextPlotUpgradeCost(profile, plot.tier),
+		maxUpgrades = Config.MaxPlotUpgrades,
 		cellSize = Config.CellSize,
 		originX = plot.origin.X,
 		originZ = plot.origin.Z,
@@ -177,7 +198,8 @@ local function spawnSavedMachines(player: Player, profile: any, plot: any)
 		if type(data) == "table" and Config.Machines[data.type] then
 			local x = tonumber(data.x) or 0
 			local z = tonumber(data.z) or 0
-			if x >= 1 and x <= plot.grid and z >= 1 and z <= plot.grid and not plot.machines[key] then
+			local maxX = plot.buildGrid or plot.grid
+			if x >= 1 and x <= maxX and z >= 1 and z <= plot.grid and not plot.machines[key] then
 				local dir = dirOk(data.dir)
 				local model = MachineModel.build(data.type, WorldService.machineCFrame(plot, x, z, dir), data.level or 1)
 				if model then
@@ -299,6 +321,7 @@ local function claimInternal(player: Player, profile: any, plot: any)
 	profile.currentPlot = plot.index
 	profile.currentTier = plot.tier
 
+	applyBuildGrid(plot, profile)
 	spawnSavedMachines(player, profile, plot)
 	placeStarterKit(player, profile, plot)
 
@@ -427,7 +450,8 @@ function PlotService.buyMachine(player: Player, machineType: any, x: any, z: any
 	end
 	cellX = math.floor(cellX)
 	cellZ = math.floor(cellZ)
-	if cellX < 1 or cellX > plot.grid or cellZ < 1 or cellZ > plot.grid then
+	local maxX = plot.buildGrid or plot.grid
+	if cellX < 1 or cellX > maxX or cellZ < 1 or cellZ > plot.grid then
 		return false, "Outside the plot."
 	end
 	local key = cellKey(cellX, cellZ)
@@ -480,6 +504,42 @@ function PlotService.buyMachine(player: Player, machineType: any, x: any, z: any
 	EconomyService.checkAchievements(player)
 	requestSave(player)
 	return true, def.name .. " placed"
+end
+
+-- Spend coins to add one pad column. Saved per plot tier, so the next join
+-- rebuilds the same width.
+function PlotService.expandPlot(player: Player): (boolean, string)
+	local profile = DataService.get(player)
+	if not profile then
+		return false, "Profile not ready."
+	end
+	local plot = PlotService.playerPlots[player.UserId]
+	if not plot or plot.ownerUserId ~= player.UserId then
+		return false, "You do not have a plot."
+	end
+	local tier = plot.tier
+	local level = Progression.plotUpgradeLevel(profile, tier)
+	if level >= Config.MaxPlotUpgrades then
+		return false, "This plot is fully widened."
+	end
+	local cost = Progression.plotUpgradeCost(tier, level)
+	if (profile.coins or 0) < cost then
+		return false, "Need " .. Util.formatNumber(cost) .. " coins."
+	end
+	if not EconomyService.spendCoins(player, cost) then
+		return false, "Not enough coins."
+	end
+
+	profile.plotUpgrades = profile.plotUpgrades or {}
+	profile.plotUpgrades[tostring(tier)] = level + 1
+	plot.buildGrid = Progression.plotBuildGrid(tier, level + 1)
+	plot.upgradeLevel = level + 1
+	WorldService.widenPlot(plot, level + 1)
+	PartService.fx(player, { kind = "build", x = plot.buildGrid, z = 1 })
+	PlotService.pushPlot(player)
+	EconomyService.pushState(player, true)
+	requestSave(player)
+	return true, "Plot widened: " .. tostring(plot.buildGrid) .. " columns"
 end
 
 local function machineById(plot: any, machineId: any): any

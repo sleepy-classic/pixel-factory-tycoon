@@ -2,7 +2,7 @@
 """Run the game's model and world builders outside Roblox and check them.
 
 Checks:
-  * every one of the 13 machine models is under 40 parts
+  * every one of the 20 machine models is under 40 parts
   * every machine base rests at or above y = 0 (nothing floats)
   * the starting world is under 6,000 parts
   * the world has under 30 PointLights
@@ -239,7 +239,7 @@ game = {
 		if name == "ReplicatedStorage" then
 			local rs = Instance.new("Folder")
 			rs.Name = "ReplicatedStorage"
-			rs.PixelFactoryTycoon = { Config = __PFT_CONFIG, MachineModel = __PFT_MACHINE }
+			rs.PixelFactoryTycoon = { Config = __PFT_CONFIG, MachineModel = __PFT_MACHINE, Progression = __PFT_PROGRESSION }
 			return rs
 		end
 		return service(name)
@@ -265,31 +265,43 @@ def main() -> int:
     machines = read("src/ReplicatedStorage/PixelFactoryTycoon/MachineModel.luau")
     world = read("src/ServerScriptService/Services/WorldService.luau")
     layout = read("src/ReplicatedStorage/PixelFactoryTycoon/Client/LayoutCheck.luau")
+    progression = read("src/ReplicatedStorage/PixelFactoryTycoon/Progression.luau")
 
-    body = f"""
+    body = """
 local Config = (function()
-{config}
+@CONFIG@
 end)()
 __PFT_CONFIG = Config
 
 local MachineModel = (function()
-{machines}
+@MACHINES@
 end)()
 
 __PFT_MACHINE = MachineModel
 
 local WorldService = (function()
-{world}
+@WORLD@
 end)()
 
 local LayoutCheck = (function()
-{layout}
+@LAYOUT@
 end)()
+
+local Progression = (function()
+@PROGRESSION@
+end)()
+__PFT_PROGRESSION = Progression
 
 -- ---------------------------------------------------------------------------
 print("== machine models ==")
 local worst, worstType = 0, ""
 local failed = false
+
+print("machine count: " .. tostring(#Config.MachineOrder))
+if #Config.MachineOrder ~= 20 then
+	print("FAIL: expected 20 machines, found " .. tostring(#Config.MachineOrder))
+	failed = true
+end
 for _, machineType in ipairs(Config.MachineOrder) do
 	local model = MachineModel.build(machineType, CFrame.new(0, 0, 0), 1)
 	if not model then
@@ -370,9 +382,102 @@ if not string.find(dirty, "FAIL", 1, true) then
 	failed = true
 end
 
+-- ---------------------------------------------------------------------------
+print("== progression rules ==")
+
+-- 1. Tutorial shows until the saved flag is true.
+local fresh = {}
+local seen = { tutorialDone = true }
+if not Progression.shouldShowTutorial(fresh) then
+	print("FAIL: a new player did not get the tutorial")
+	failed = true
+end
+if Progression.shouldShowTutorial(seen) then
+	print("FAIL: the tutorial showed again for a returning player")
+	failed = true
+end
+print("tutorial: new=true, returning=false")
+
+-- 2. A contract can be claimed exactly once.
+local profile = { stats = { partsSold = 600, coinsEarned = 20000 }, contracts = { claimed = {} } }
+local reward = Progression.claimContract(profile, "parts500", 0)
+local again, againErr = Progression.claimContract(profile, "parts500", 0)
+if reward ~= 5000 then
+	print("FAIL: a finished contract paid " .. tostring(reward))
+	failed = true
+end
+if again ~= nil or againErr ~= "Already claimed." then
+	print("FAIL: a contract paid twice (" .. tostring(again) .. ")")
+	failed = true
+end
+local poor = { stats = { partsSold = 0 }, contracts = { claimed = {} } }
+if Progression.claimContract(poor, "parts500", 0) ~= nil then
+	print("FAIL: an unfinished contract paid out")
+	failed = true
+end
+print("contract: pays 5000 once, unfinished pays nothing")
+
+-- 3. Plot upgrade costs rise and stop at the cap.
+local cost0 = Progression.plotUpgradeCost(1, 0)
+local cost1 = Progression.plotUpgradeCost(1, 1)
+local rich = { coins = 1e12, plotUpgrades = {} }
+local level0Cost = Progression.nextPlotUpgradeCost(rich, 1)
+if not (cost0 < cost1) then
+	print("FAIL: plot upgrade cost did not rise")
+	failed = true
+end
+if level0Cost ~= cost0 then
+	print("FAIL: the next plot cost did not match level 0")
+	failed = true
+end
+if not Progression.canUpgradePlot(rich, 1) then
+	print("FAIL: a rich player could not widen the plot")
+	failed = true
+end
+rich.plotUpgrades["1"] = Config.MaxPlotUpgrades
+if Progression.canUpgradePlot(rich, 1) then
+	print("FAIL: the plot upgraded past the cap")
+	failed = true
+end
+if Progression.plotBuildGrid(1, Config.MaxPlotUpgrades) ~= Config.Plots[1].grid + Config.MaxPlotUpgrades then
+	print("FAIL: the build grid did not grow with the upgrades")
+	failed = true
+end
+print(string.format("plot: cost %d -> %d, capped at %d levels, grid %d", cost0, cost1, Config.MaxPlotUpgrades, Progression.plotBuildGrid(1, Config.MaxPlotUpgrades)))
+
+-- 4. Collect all never sells more than the limit.
+if Progression.collectBudget(1000) ~= Config.CollectAllLimit then
+	print("FAIL: collect all passed the limit")
+	failed = true
+end
+if Progression.collectBudget(7) ~= 7 then
+	print("FAIL: collect all clipped a small pile")
+	failed = true
+end
+if Progression.collectBudget(-5) ~= 0 then
+	print("FAIL: collect all accepted a negative count")
+	failed = true
+end
+if Progression.collectReady(100, 101) then
+	print("FAIL: collect all ignored the cooldown")
+	failed = true
+end
+if not Progression.collectReady(100, 103) then
+	print("FAIL: collect all never became ready again")
+	failed = true
+end
+print(string.format("collect all: limit %d per press, %ds cooldown", Config.CollectAllLimit, Config.CollectAllCooldown))
+
 print(failed and "RESULT: FAIL" or "RESULT: PASS")
 """
 
+    body = (
+        body.replace("@CONFIG@", config)
+        .replace("@MACHINES@", machines)
+        .replace("@WORLD@", world)
+        .replace("@LAYOUT@", layout)
+        .replace("@PROGRESSION@", progression)
+    )
     source = PRELUDE + body
     with open(OUT, "w", encoding="utf-8") as handle:
         handle.write(source)

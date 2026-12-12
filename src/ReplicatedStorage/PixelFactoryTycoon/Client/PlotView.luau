@@ -54,6 +54,13 @@ local function buildCFrame(x: number, z: number, dir: string): CFrame
 	return CFrame.lookAt(Vector3.new(px, plot.floorY, pz), Vector3.new(px, plot.floorY, pz) + look)
 end
 
+-- Wide plots add columns on the +X side without moving the base grid, so
+-- placement bounds use buildGrid while the cell mapping stays on grid.
+local function currentGrid(): number
+	local plot = app.plot
+	return (plot and (plot.buildGrid or plot.grid)) or 0
+end
+
 local function ensureHighlight(): Part
 	if highlight and highlight.Parent then
 		return highlight
@@ -126,7 +133,7 @@ local function updateHighlight()
 		return
 	end
 	local plot = app.plot
-	if not plot or not plot.grid or plot.grid < 1 then
+	if not plot or currentGrid() < 1 then
 		return
 	end
 	local part = ensureHighlight()
@@ -141,11 +148,11 @@ end
 
 local function setHoverCell(x: number, z: number)
 	local plot = app.plot
-	if not plot or not plot.grid then
+	if not plot or currentGrid() < 1 then
 		return
 	end
-	hoverX = math.clamp(x, 1, plot.grid)
-	hoverZ = math.clamp(z, 1, plot.grid)
+	hoverX = math.clamp(x, 1, currentGrid())
+	hoverZ = math.clamp(z, 1, plot.grid or currentGrid())
 	local cf = buildCFrame(hoverX, hoverZ, buildDir)
 	if ghost then
 		ghost:PivotTo(cf)
@@ -160,15 +167,18 @@ local function cellFromPosition(position: Vector3): (number?, number?)
 	end
 	local cell = plot.cellSize
 	local grid = plot.grid
+	local buildGrid = plot.buildGrid or grid
 	local half = grid * cell / 2
 	local localX = position.X - plot.originX
 	local localZ = position.Z - plot.originZ
-	if math.abs(localX) > half or math.abs(localZ) > half then
+	-- Extra columns sit past +X only; the back edge of the pad stays put.
+	local maxX = (grid / 2 + (buildGrid - grid)) * cell
+	if localX < -half or localX > maxX or math.abs(localZ) > half then
 		return nil, nil
 	end
 	local cx = math.floor(localX / cell + (grid + 1) / 2 - 0.5) + 1
 	local cz = math.floor(localZ / cell + (grid + 1) / 2 - 0.5) + 1
-	if cx < 1 or cx > grid or cz < 1 or cz > grid then
+	if cx < 1 or cx > buildGrid or cz < 1 or cz > grid then
 		return nil, nil
 	end
 	return cx, cz

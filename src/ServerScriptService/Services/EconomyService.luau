@@ -17,6 +17,7 @@ local Remotes = require(ReplicatedStorage.PixelFactoryTycoon.Remotes)
 local QuestService = require(script.Parent.QuestService)
 local AchievementService = require(script.Parent.AchievementService)
 local DataService = require(script.Parent.DataService)
+local Progression = require(ReplicatedStorage.PixelFactoryTycoon.Progression)
 
 local EconomyService = {}
 
@@ -44,6 +45,21 @@ function EconomyService.saleMultiplier(profile: any): number
 	return multiplier
 end
 
+-- Machines the player has on their current plot, read from the saved builds.
+local function machineCountFor(profile: any): number
+	local tier = profile.currentPlot or 1
+	local builds = profile.builds and profile.builds[tier]
+	local count = 0
+	if type(builds) == "table" then
+		for _ in pairs(builds) do
+			count += 1
+		end
+	end
+	return count
+end
+
+EconomyService.machineCountFor = machineCountFor
+
 function EconomyService.buildState(profile: any)
 	local rebirths = profile.rebirths or 0
 	local cost = Config.RebirthCost(rebirths)
@@ -60,6 +76,9 @@ function EconomyService.buildState(profile: any)
 		achievements = AchievementService.snapshot(profile),
 		achievementCount = AchievementService.count(profile),
 		daily = daily,
+		tutorialDone = profile.tutorialDone == true,
+		contracts = Progression.contractsSnapshot(profile, machineCountFor(profile)),
+		plotUpgrades = profile.plotUpgrades or {},
 		passes = profile.passes or {},
 		stats = profile.stats,
 		production = profile.production or 0,
@@ -277,6 +296,34 @@ function EconomyService.rebirth(player: Player): (boolean, string)
 	EconomyService.checkAchievements(player)
 	task.spawn(DataService.save, player, false)
 	return true, "Rebirth complete"
+end
+
+function EconomyService.claimContract(player: Player, id: any): (boolean, string)
+	local profile = DataService.get(player)
+	if not profile then
+		return false, "Profile not ready."
+	end
+	local reward, err = Progression.claimContract(profile, id, machineCountFor(profile))
+	if not reward then
+		return false, err or "Could not claim."
+	end
+	EconomyService.grantCoins(player, reward, nil)
+	notify(player, "CONTRACT COMPLETE", "+" .. Util.formatNumber(reward) .. " coins", "gold")
+	EconomyService.pushState(player, true)
+	task.spawn(DataService.save, player, false)
+	return true, "+" .. Util.formatNumber(reward) .. " coins"
+end
+
+-- The tutorial flag is saved like any other profile field, so it shows once.
+function EconomyService.setTutorialDone(player: Player, done: any): (boolean, string)
+	local profile = DataService.get(player)
+	if not profile then
+		return false, "Profile not ready."
+	end
+	profile.tutorialDone = done == true
+	EconomyService.pushState(player, true)
+	task.spawn(DataService.save, player, false)
+	return true, done == true and "Tutorial saved." or "Tutorial will show again."
 end
 
 function EconomyService.init()

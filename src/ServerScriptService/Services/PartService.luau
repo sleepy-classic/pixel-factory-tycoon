@@ -23,6 +23,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Remotes = require(ReplicatedStorage.PixelFactoryTycoon.Remotes)
+local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
+local Progression = require(ReplicatedStorage.PixelFactoryTycoon.Progression)
 local WorldService = require(script.Parent.WorldService)
 local EconomyService = require(script.Parent.EconomyService)
 local DataService = require(script.Parent.DataService)
@@ -130,6 +132,41 @@ local function sellPart(plot: any, part: any, machine: any?, multiplier: number)
 	pushSaleFx(plot, Vector3.new(part.x, part.y, part.z), paid)
 end
 
+-- Splitter: one part becomes two cheaper parts. Both keep the machine id in
+-- their applied set, so a loop of belt cannot split the same part twice.
+local function splitPart(plot: any, parent: any, machine: any, share: number)
+	if not plot.parts then
+		return
+	end
+	if PartService.globalCount >= Config.MaxPartsGlobal then
+		return
+	end
+	if (plot.partCount or 0) >= Config.MaxPartsPerPlot then
+		return
+	end
+	local child = getPart()
+	PartService.nextId += 1
+	child.id = PartService.nextId
+	child.plot = plot
+	child.x = parent.x + (parent.dz or 0) * 1.1
+	child.z = parent.z - (parent.dx or 0) * 1.1
+	child.y = parent.y
+	child.dx, child.dz = dirVector(machine.dir)
+	child.speed = parent.speed
+	child.value = parent.value * share
+	child.color = colorIndexFor(child.value)
+	child.applied = { [machine.id] = true }
+	child.moving = true
+	child.idle = 0
+	child.lastCellKey = ""
+	child.spawnX = machine.x
+	child.spawnZ = machine.z
+	plot.partMap[child.id] = child
+	plot.partCount = (plot.partCount or 0) + 1
+	PartService.globalCount += 1
+	table.insert(plot.parts, child)
+end
+
 local function applyMachine(plot: any, part: any, machine: any)
 	local def = machine.def
 	local kind = def.kind
@@ -149,6 +186,45 @@ local function applyMachine(plot: any, part: any, machine: any)
 		part.value = part.value * machineMultiplier(machine)
 		part.color = colorIndexFor(part.value)
 		markRunning(machine, 0.9)
+		return
+	end
+
+	if kind == "splitter" then
+		if part.applied[machine.id] then
+			return
+		end
+		part.applied[machine.id] = true
+		local share = (def.splitValue or 0.62) * (1 + 0.05 * ((machine.level or 1) - 1))
+		splitPart(plot, part, machine, share)
+		part.value *= share
+		part.color = colorIndexFor(part.value)
+		markRunning(machine, 1.1)
+		return
+	end
+
+	if kind == "compactor" then
+		if part.applied[machine.id] then
+			return
+		end
+		part.applied[machine.id] = true
+		part.value = part.value * machineMultiplier(machine)
+		part.color = colorIndexFor(part.value)
+		-- The press is slow: every part that leaves it crawls to the seller.
+		local slow = (def.slowSpeed or 5) + 0.25 * ((machine.level or 1) - 1)
+		part.speed = math.min(part.speed or slow, slow)
+		markRunning(machine, 0.9)
+		return
+	end
+
+	if kind == "lab" then
+		if part.applied[machine.id] then
+			return
+		end
+		part.applied[machine.id] = true
+		part.value = part.value * machineMultiplier(machine)
+		-- A lab certifies the part one colour tier higher.
+		part.color = math.clamp((part.color or 1) + 1, 1, #Config.PartValueColors)
+		markRunning(machine, 1.0)
 		return
 	end
 
@@ -227,7 +303,8 @@ end
 
 local function parkPart(plot: any, part: any)
 	local half = plot.size / 2
-	local localX = math.clamp(part.x - plot.origin.X, -half + 1, half - 1)
+	local halfX = half + math.max(0, (plot.buildGrid or plot.grid) - plot.grid) * Config.CellSize / 2
+	local localX = math.clamp(part.x - plot.origin.X, -halfX + 1, halfX - 1)
 	local localZ = math.clamp(part.z - plot.origin.Z, -half + 1, half - 1)
 	part.x = plot.origin.X + localX
 	part.z = plot.origin.Z + localZ
@@ -293,6 +370,63 @@ local function updateStorage(plot: any, machine: any, dt: number)
 	end
 end
 
+local function updateRecycler(plot: any, machine: any, dt: number)
+	machine.recycleAccum = (machine.recycleAccum or 0) + dt
+	local interval = math.max(0.4, (machine.def.interval or 1.5) - 0.04 * ((machine.level or 1) - 1))
+	if machine.recycleAccum < interval then
+		return
+	end
+	machine.recycleAccum = 0
+
+	local base = WorldService.cellToWorld(plot, machine.x, machine.z)
+	local range = machine.def.range or 40
+	local best = nil
+	local bestDistance = math.huge
+	for _, part in ipairs(plot.parts) do
+		if not part.moving and (part.idle or 0) > 0.5 then
+			local dist = (Vector3.new(part.x, 0, part.z) - Vector3.new(base.X, 0, base.Z)).Magnitude
+			if dist <= range and dist < bestDistance then
+				bestDistance = dist
+				best = part
+			end
+		end
+	end
+	if best then
+		local scrap = (machine.def.scrapValue or 0.5) * (1 + 0.05 * ((machine.level or 1) - 1))
+		sellPart(plot, best, machine, scrap)
+		recyclePart(best)
+		for i = #plot.parts, 1, -1 do
+			if plot.parts[i] == best then
+				table.remove(plot.parts, i)
+				break
+			end
+		end
+	end
+end
+
+local function updateRepair(plot: any, machine: any, dt: number)
+	machine.repairAccum = (machine.repairAccum or 0) + dt
+	local interval = math.max(0.5, (machine.def.interval or 1.8) - 0.04 * ((machine.level or 1) - 1))
+	if machine.repairAccum < interval then
+		return
+	end
+	machine.repairAccum = 0
+	local dx, dz = dirVector(machine.dir)
+	local revived = 0
+	for _, part in ipairs(plot.parts) do
+		if revived >= 3 then
+			break
+		end
+		if not part.moving then
+			revivePart(plot, part, dx, dz)
+			revived += 1
+		end
+	end
+	if revived > 0 then
+		markRunning(machine, 1.0)
+	end
+end
+
 local function updatePlot(plot: any, dt: number)
 	-- 1. spawners and utility machines
 	for _, machine in ipairs(plot.machineList) do
@@ -303,12 +437,18 @@ local function updatePlot(plot: any, dt: number)
 			updateCollector(plot, machine, dt)
 		elseif kind == "storage" then
 			updateStorage(plot, machine, dt)
+		elseif kind == "recycler" then
+			updateRecycler(plot, machine, dt)
+		elseif kind == "repair" then
+			updateRepair(plot, machine, dt)
 		end
 	end
 
 	-- 2. move every part one step
 	local grid = plot.grid
 	local half = plot.size / 2
+	local extra = math.max(0, (plot.buildGrid or grid) - grid) * Config.CellSize
+	local halfX = half + extra / 2
 	local i = 1
 	while i <= #plot.parts do
 		local part = plot.parts[i]
@@ -318,7 +458,7 @@ local function updatePlot(plot: any, dt: number)
 
 			local localX = part.x - plot.origin.X
 			local localZ = part.z - plot.origin.Z
-			if math.abs(localX) > half or math.abs(localZ) > half then
+			if math.abs(localX) > halfX or math.abs(localZ) > half then
 				parkPart(plot, part)
 			else
 				local cx, cz, inside = WorldService.worldToCell(plot, Vector3.new(part.x, 0, part.z))
@@ -447,11 +587,58 @@ local function updateProduction()
 	end
 end
 
+-- Manual "collect all": sells idle parts on the player's own plot, using the
+-- same credit path and plot bonus as a seller. One press sells at most
+-- Config.CollectAllLimit parts.
+function PartService.collectAll(player: Player): any
+	local plot = nil
+	for _, candidate in pairs(PartService.activePlots) do
+		if candidate.ownerUserId == player.UserId then
+			plot = candidate
+			break
+		end
+	end
+	if not plot then
+		return { ok = false, message = "You do not have a plot." }
+	end
+
+	local budget = Progression.collectBudget(#plot.parts)
+	local sold = 0
+	local coins = 0
+	local i = #plot.parts
+	while i >= 1 and sold < budget do
+		local part = plot.parts[i]
+		if not part.moving and (part.idle or 0) >= 0.5 then
+			local paid = EconomyService.creditSale(player, part.value, plot.def.bonus)
+			if paid > 0 then
+				sold += 1
+				coins += paid
+				pushSaleFx(plot, Vector3.new(part.x, part.y, part.z), paid)
+				recyclePart(part)
+				table.remove(plot.parts, i)
+			end
+		end
+		i -= 1
+	end
+
+	if sold == 0 then
+		return { ok = false, message = "No parts to collect." }
+	end
+	return {
+		ok = true,
+		message = string.format("Collected %d parts for %s coins", sold, Util.formatNumber(coins)),
+		parts = sold,
+		coins = coins,
+	}
+end
+
 function PartService.refreshPlot(plot: any)
 	local boost = 0
 	for _, machine in ipairs(plot.machineList) do
 		if machine.def.kind == "booster" then
 			boost += (machine.def.speedBonus or 0.08) * (machine.level or 1)
+		elseif machine.def.kind == "repair" then
+			boost += (machine.def.speedBonus or 0.05) * (machine.level or 1)
 		end
 	end
 	plot.boosterSpeed = math.min(boost, 1.0)
