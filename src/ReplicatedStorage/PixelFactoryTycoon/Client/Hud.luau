@@ -305,7 +305,7 @@ local function showModalUnsafe(opts: any)
 	end
 	local card = Theme.panel({
 		name = "ModalCard",
-		size = UDim2.new(0.86, 0, 0, 232),
+		size = UDim2.new(0.9, 0, 0, 260),
 		position = UDim2.fromScale(0.5, 0.5),
 		anchorPoint = Vector2.new(0.5, 0.5),
 		parent = layer,
@@ -314,8 +314,8 @@ local function showModalUnsafe(opts: any)
 		zIndex = 52,
 	})
 	local constraint = Instance.new("UISizeConstraint")
-	constraint.MaxSize = Vector2.new(500, 232)
-	constraint.MinSize = Vector2.new(240, 232)
+	constraint.MaxSize = Vector2.new(520, 260)
+	constraint.MinSize = Vector2.new(240, 260)
 	constraint.Parent = card
 	modalPanel = card
 
@@ -343,8 +343,8 @@ local function showModalUnsafe(opts: any)
 
 	local cancel = Theme.button({
 		text = opts.cancelText or "CANCEL",
-		size = UDim2.new(0.44, 0, 0, 50),
-		position = UDim2.new(0.04, 0, 1, -62),
+		size = UDim2.new(0.44, 0, 0, 56),
+		position = UDim2.new(0.04, 0, 1, -66),
 		color = P.PanelLight,
 		textColor = P.White,
 		textSize = 18,
@@ -356,8 +356,8 @@ local function showModalUnsafe(opts: any)
 
 	local confirm = Theme.button({
 		text = opts.confirmText or "YES",
-		size = UDim2.new(0.44, 0, 0, 50),
-		position = UDim2.new(0.52, 0, 1, -62),
+		size = UDim2.new(0.44, 0, 0, 56),
+		position = UDim2.new(0.52, 0, 1, -66),
 		color = opts.confirmColor or P.Gold,
 		textColor = P.Ink,
 		textSize = 18,
@@ -372,8 +372,8 @@ local function showModalUnsafe(opts: any)
 
 	if opts.hideCancel then
 		cancel.Visible = false
-		confirm.Size = UDim2.new(0.92, 0, 0, 50)
-		confirm.Position = UDim2.new(0.04, 0, 1, -62)
+		confirm.Size = UDim2.new(0.92, 0, 0, 56)
+		confirm.Position = UDim2.new(0.04, 0, 1, -66)
 	end
 
 	if isGamepad() then
@@ -382,9 +382,15 @@ local function showModalUnsafe(opts: any)
 end
 
 function Hud.showModal(opts: any)
-	safePart("modal", function()
-		showModalUnsafe(opts)
-	end)
+	local ok, err = pcall(showModalUnsafe, opts)
+	if ok then
+		return
+	end
+	warn("HUD part failed: modal: " .. tostring(err))
+	-- never leave the full screen blocker up when the card failed to build
+	if modalLayer then
+		modalLayer.Visible = false
+	end
 end
 
 function Hud.showOffline(info: any)
@@ -567,8 +573,8 @@ local function buildShop(parent: Instance)
 		local buy = Theme.button({
 			name = "Buy",
 			text = "BUY",
-			size = UDim2.fromOffset(112, 46),
-			position = UDim2.new(1, -122, 0, 14),
+			size = UDim2.fromOffset(112, 56),
+			position = UDim2.new(1, -122, 0, 10),
 			color = P.Gold,
 			textColor = P.Ink,
 			textSize = 19,
@@ -577,7 +583,7 @@ local function buildShop(parent: Instance)
 		local ownedLabel = Theme.label({
 			text = "OWNED 0",
 			size = UDim2.fromOffset(112, 20),
-			position = UDim2.new(1, -122, 0, 66),
+			position = UDim2.new(1, -122, 0, 72),
 			color = P.Teal,
 			textSize = 14,
 			align = Enum.TextXAlignment.Center,
@@ -650,8 +656,8 @@ local function buildUpgrades(parent: Instance)
 		local upgradeButton = Theme.button({
 			name = "Upgrade",
 			text = maxed and "MAX LEVEL" or ("UPGRADE " .. Util.formatNumber(upgradeCost)),
-			size = UDim2.new(0.58, -14, 0, 46),
-			position = UDim2.fromOffset(10, 76),
+			size = UDim2.new(0.58, -14, 0, 56),
+			position = UDim2.fromOffset(10, 72),
 			color = P.Teal,
 			textColor = P.Ink,
 			textSize = 18,
@@ -660,8 +666,8 @@ local function buildUpgrades(parent: Instance)
 		local removeButton = Theme.button({
 			name = "Remove",
 			text = "REMOVE",
-			size = UDim2.new(0.4, -12, 0, 46),
-			position = UDim2.new(0.6, 2, 0, 76),
+			size = UDim2.new(0.4, -12, 0, 56),
+			position = UDim2.new(0.6, 2, 0, 72),
 			color = P.PanelLight,
 			textColor = P.Red,
 			textSize = 17,
@@ -669,8 +675,8 @@ local function buildUpgrades(parent: Instance)
 		})
 		Theme.label({
 			text = "Sell refunds half of the machine price.",
-			size = UDim2.new(1, -20, 0, 20),
-			position = UDim2.fromOffset(10, 126),
+			size = UDim2.new(1, -20, 0, 18),
+			position = UDim2.fromOffset(10, 133),
 			color = P.Grey,
 			textSize = 12,
 			textScaled = false,
@@ -788,8 +794,8 @@ local function buildUpgrades(parent: Instance)
 		local upgrade = Theme.button({
 			name = "UpgradeRow",
 			text = "UPGRADE",
-			size = UDim2.fromOffset(124, 52),
-			position = UDim2.new(1, -132, 0, 12),
+			size = UDim2.fromOffset(124, 56),
+			position = UDim2.new(1, -132, 0, 10),
 			color = P.Gold,
 			textColor = P.Ink,
 			textSize = 15,
@@ -880,8 +886,8 @@ local function buildRebirth(parent: Instance)
 	local rebirthButton = Theme.button({
 		name = "Rebirth",
 		text = maxed and "MAX REBIRTH" or ("REBIRTH  " .. Util.formatNumber(cost)),
-		size = UDim2.new(1, -20, 0, 48),
-		position = UDim2.fromOffset(10, 118),
+		size = UDim2.new(1, -20, 0, 56),
+		position = UDim2.fromOffset(10, 116),
 		color = P.Orange,
 		textColor = P.Ink,
 		textSize = 20,
@@ -969,8 +975,8 @@ local function buildRebirth(parent: Instance)
 		local action = Theme.button({
 			name = "PlotAction",
 			text = "USE",
-			size = UDim2.fromOffset(124, 50),
-			position = UDim2.new(1, -132, 0, 16),
+			size = UDim2.fromOffset(124, 56),
+			position = UDim2.new(1, -132, 0, 12),
 			color = P.Teal,
 			textColor = P.Ink,
 			textSize = 16,
@@ -1074,8 +1080,8 @@ local function buildQuests(parent: Instance)
 	local claimButton = Theme.button({
 		name = "ClaimDaily",
 		text = "CLAIM",
-		size = UDim2.fromOffset(124, 50),
-		position = UDim2.new(1, -134, 0, 66),
+					size = UDim2.fromOffset(124, 56),
+			position = UDim2.new(1, -134, 0, 64),
 		color = P.Gold,
 		textColor = P.Ink,
 		textSize = 18,
@@ -1130,8 +1136,8 @@ local function buildQuests(parent: Instance)
 		local claim = Theme.button({
 			name = "ClaimQuest",
 			text = "CLAIM",
-			size = UDim2.fromOffset(124, 50),
-			position = UDim2.new(1, -132, 0, 14),
+			size = UDim2.fromOffset(124, 56),
+			position = UDim2.new(1, -132, 0, 10),
 			color = P.Teal,
 			textColor = P.Ink,
 			textSize = 16,
@@ -1232,7 +1238,7 @@ end
 local function buildSettings(parent: Instance)
 	local buttonsRow = Theme.panel({
 		name = "Links",
-		size = UDim2.new(1, 0, 0, 60),
+		size = UDim2.new(1, 0, 0, 72),
 		parent = parent,
 		color = P.InkSoft,
 		stroke = P.SteelDark,
@@ -1246,8 +1252,8 @@ local function buildSettings(parent: Instance)
 	for index, link in ipairs(linkNames) do
 		local button = Theme.button({
 			text = link[1],
-			size = UDim2.new(1 / 3, -8, 1, -14),
-			position = UDim2.new((index - 1) / 3, 5, 0, 7),
+			size = UDim2.new(1 / 3, -8, 1, -16),
+			position = UDim2.new((index - 1) / 3, 5, 0, 8),
 			color = P.Panel,
 			textColor = P.White,
 			textSize = 14,
@@ -1290,8 +1296,8 @@ local function buildSettings(parent: Instance)
 		local buy = Theme.button({
 			name = "Pass",
 			text = passId > 0 and "BUY" or "SOON",
-			size = UDim2.fromOffset(124, 46),
-			position = UDim2.new(1, -132, 0, 15),
+			size = UDim2.fromOffset(124, 56),
+			position = UDim2.new(1, -132, 0, 10),
 			color = passId > 0 and P.Gold or P.PanelLight,
 			textColor = passId > 0 and P.Ink or P.Grey,
 			textSize = 16,
@@ -1331,9 +1337,9 @@ local function buildSettings(parent: Instance)
 	local productButton = Theme.button({
 		name = "Product",
 		text = productId > 0 and "BUY" or "SOON",
-		size = UDim2.fromOffset(124, 46),
-		position = UDim2.new(1, -132, 0, 15),
-		color = productId > 0 and P.Teal or P.PanelLight,
+					size = UDim2.fromOffset(124, 56),
+			position = UDim2.new(1, -132, 0, 10),
+			color = productId > 0 and P.Teal or P.PanelLight,
 		textColor = productId > 0 and P.Ink or P.Grey,
 		textSize = 16,
 		parent = productCard,
@@ -1660,7 +1666,7 @@ local function buildTopBar()
 	topLeft.Name = "TopLeft"
 	topLeft.BackgroundTransparency = 1
 	topLeft.Position = UDim2.fromOffset(8, 8)
-	topLeft.Size = UDim2.fromOffset(0, 62)
+	topLeft.Size = UDim2.fromOffset(0, 70)
 	topLeft.AutomaticSize = Enum.AutomaticSize.X
 	topLeft.Parent = root
 
@@ -1787,7 +1793,7 @@ local function buildTopBar()
 	topRight.BackgroundTransparency = 1
 	topRight.AnchorPoint = Vector2.new(1, 0)
 	topRight.Position = UDim2.new(1, -8, 0, 8)
-	topRight.Size = UDim2.fromOffset(0, 50)
+	topRight.Size = UDim2.fromOffset(0, 60)
 	topRight.AutomaticSize = Enum.AutomaticSize.X
 	topRight.Parent = root
 	local rightLayout = Instance.new("UIListLayout")
@@ -1798,7 +1804,7 @@ local function buildTopBar()
 	local topButton = Theme.button({
 		name = "Top",
 		text = "TOP",
-		size = UDim2.fromOffset(62, 46),
+		size = UDim2.fromOffset(62, 56),
 		color = P.Ink,
 		textColor = P.Gold,
 		textSize = 16,
@@ -1813,7 +1819,7 @@ local function buildTopBar()
 	local achButton = Theme.button({
 		name = "Achievements",
 		text = "ACH",
-		size = UDim2.fromOffset(62, 46),
+		size = UDim2.fromOffset(62, 56),
 		color = P.Ink,
 		textColor = P.Teal,
 		textSize = 16,
@@ -1902,8 +1908,8 @@ local function buildPanelShell()
 	panelClose = Theme.button({
 		name = "Close",
 		text = "X",
-		size = UDim2.fromOffset(42, 42),
-		position = UDim2.new(1, -50, 0, 8),
+		size = UDim2.fromOffset(56, 56),
+		position = UDim2.new(1, -64, 0, 6),
 		color = P.Panel,
 		textColor = P.White,
 		textSize = 20,
@@ -1916,7 +1922,7 @@ local function buildPanelShell()
 	local divider = Instance.new("Frame")
 	divider.Name = "Divider"
 	divider.Size = UDim2.new(1, -24, 0, 2)
-	divider.Position = UDim2.fromOffset(12, 52)
+	divider.Position = UDim2.fromOffset(12, 68)
 	divider.BackgroundColor3 = P.GoldDark
 	divider.BorderSizePixel = 0
 	divider.ZIndex = 22
@@ -1924,8 +1930,8 @@ local function buildPanelShell()
 
 	panelBody = Theme.scroller({
 		name = "Body",
-		size = UDim2.new(1, -8, 1, -64),
-		position = UDim2.fromOffset(4, 60),
+		size = UDim2.new(1, -8, 1, -80),
+		position = UDim2.fromOffset(4, 76),
 		parent = panel,
 		gap = 8,
 		zIndex = 21,
@@ -1937,7 +1943,8 @@ local function buildBuildBar()
 	buildBar = Theme.panel({
 		name = "BuildBar",
 		size = UDim2.new(0.96, 0, 0, 74),
-		position = UDim2.new(0.5, 0, 1, -94),
+		-- sits above the bottom bar so no tap target covers another one
+		position = UDim2.new(0.5, 0, 1, -172),
 		anchorPoint = Vector2.new(0.5, 1),
 		parent = root,
 		color = P.Ink,
@@ -1965,8 +1972,8 @@ local function buildBuildBar()
 	local rotate = Theme.button({
 		name = "Rotate",
 		text = "ROTATE",
-		size = UDim2.fromOffset(92, 50),
-		position = UDim2.new(1, -196, 0, 12),
+		size = UDim2.fromOffset(92, 56),
+		position = UDim2.new(1, -196, 0, 9),
 		color = P.Teal,
 		textColor = P.Ink,
 		textSize = 15,
@@ -1980,8 +1987,8 @@ local function buildBuildBar()
 	local done = Theme.button({
 		name = "Done",
 		text = "DONE",
-		size = UDim2.fromOffset(92, 50),
-		position = UDim2.new(1, -98, 0, 12),
+		size = UDim2.fromOffset(92, 56),
+		position = UDim2.new(1, -98, 0, 9),
 		color = P.PanelLight,
 		textColor = P.White,
 		textSize = 15,
@@ -2157,6 +2164,19 @@ function Hud.popBuy()
 	end
 end
 
+-- Screen point of a bottom bar tab, used by the tutorial arrow.
+function Hud.tabScreenPosition(id: string): Vector2?
+	local button = tabButtons[id]
+	if not button or not button.Visible then
+		return nil
+	end
+	return button.AbsolutePosition + button.AbsoluteSize / 2
+end
+
+function Hud.coinScreenPosition(): Vector2
+	return coinScreenCenter()
+end
+
 function Hud.init(appRef: any)
 	app = appRef
 	playerGui = player:WaitForChild("PlayerGui")
@@ -2164,7 +2184,13 @@ function Hud.init(appRef: any)
 	screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "PixelFactoryHUD"
 	screenGui.ResetOnSpawn = false
-	screenGui.IgnoreGuiInset = true
+	-- Keep the Roblox top bar out of the HUD, and clip to the device safe area
+	-- so the phone home bar and rounded corners never cover a button.
+	screenGui.IgnoreGuiInset = false
+	pcall(function()
+		screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+		screenGui.ClipToDeviceSafeArea = true
+	end)
 	screenGui.DisplayOrder = 20
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui

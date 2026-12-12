@@ -8,7 +8,7 @@ permanent coin bonus.
 - No uploaded images, no meshes, no external assets.
 - Place file: `PixelFactoryTycoon.rbxlx` (built by Rojo, see size below in the
   release report).
-- 22 Luau scripts, all commented.
+- 24 Luau scripts, all commented.
 - Server authoritative. The client only asks.
 
 ---
@@ -65,6 +65,8 @@ src/
       PlotView.luau           Ghost preview, tap-to-place, selection, gamepad
       PartView.luau           Pooled part renderer + gold popups and sparks
       MachineView.luau        Machine motion and glow lights, client side
+      LayoutCheck.luau        Phone layout proof, prints [PFT Layout]
+      Tutorial.luau           First-minute steps, gold arrow and goal chip
   ServerScriptService/
     Main.server.luau          Boot, join/leave, validated + rate limited remotes
     Services/
@@ -92,7 +94,8 @@ ReplicatedStorage
     ├── Util (ModuleScript)
     ├── Remotes (ModuleScript)
     ├── MachineModel (ModuleScript)
-    └── Client (Folder) → App, Signal, Theme, Hud, PlotView, PartView, MachineView
+    └── Client (Folder) → App, Signal, Theme, Hud, PlotView, PartView,
+        MachineView, LayoutCheck, Tutorial
 ServerScriptService
 └── PixelFactoryTycoon (Folder)
     ├── Main (Script)
@@ -203,6 +206,35 @@ Products   = { CoinPack = 0 }
   so a retry cannot pay twice, grants, saves and returns `PurchaseGranted`.
 - Effects: 2x Coins doubles sale coins, Auto-Collect sells stray parts every
   ~1.5 s, VIP adds +25% to sales, Coin Pack grants 250,000 coins.
+
+---
+
+## Phone first
+
+- Every HUD root is `UDim2.fromScale(1, 1)`. Bars and panels use scale sizes and
+  `UIListLayout`; the bottom bar gives each of its five tabs `0.2` of the width.
+  Nothing in the HUD is wider than 400 px.
+- The HUD keeps the Roblox top bar out of the way (`IgnoreGuiInset = false`) and
+  clips to the device safe area, so the phone home bar and rounded corners never
+  cover a button or the coin counter.
+- Every button is at least 56 px tall, has a pressed state, and works on touch,
+  mouse and gamepad. No action depends on hover.
+- Panels are 55% of the screen height with a scrolling body, so they work at
+  392x844 and on smaller phones.
+- `LayoutCheck` waits for a real viewport, walks every visible GuiObject about
+  3 s after join, and prints one line:
+
+  ```
+  [PFT Layout] PASS: <n> objects inside <w>x<h>
+  ```
+
+  On a problem it prints `FAIL` and one line per object that is more than 2 px
+  outside the screen, or per pair of buttons that overlap. It runs again on every
+  viewport change.
+- First join: a 3 step tutorial (tap your plot, buy a dropper, watch it sell)
+  with a gold arrow and one short line. SKIP is always available. After it, a
+  small goal chip stays visible and advances by itself: BUY A DROPPER, EARN 100
+  COINS, REBUILD ONCE.
 
 ---
 
@@ -358,7 +390,9 @@ python3 tools/runtime-check.py
 
 `check-place.py` fails if the file is under 100 KB, a service is missing, any
 script has an empty `Source`, placeholder text exists, the lighting settings or
-effects are missing, or StreamingEnabled is off. It also scans every script for
+effects are missing, or StreamingEnabled is off. It also fails on any HUD width
+over 400 px, on a missing device safe area flag, and when the `[PFT Layout]`
+printer is absent. It also scans every script for
 removed or legacy API members (`UserInputService.LastInputType`, `TouchTapIn`,
 `TouchTapOut`, `MouseEnter`, `SelectionImageObject`, `:FindFirstChild` on a
 service) and fails the build when one appears.

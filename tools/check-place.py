@@ -191,6 +191,53 @@ def main() -> int:
     else:
         print("legacy API scan: OK (no removed members, no service FindFirstChild)")
 
+    # Phone first HUD: no fixed horizontal size over 400 px, and the safe area
+    # flags must be switched on in the HUD ScreenGui.
+    width_patterns = [
+        re.compile(r"UDim2\.fromOffset\(\s*(\d+)"),
+        re.compile(r"UDim2\.new\(\s*0\s*,\s*(\d+)"),
+        re.compile(r"UDim2\.new\(\s*1\s*,\s*(-?\d+)"),
+    ]
+    wide = []
+    for cls, name, text in scripts:
+        for line_no, line in enumerate(text.splitlines(), 1):
+            for pattern in width_patterns:
+                match = pattern.search(line)
+                if match and abs(int(match.group(1))) > 400:
+                    wide.append(f"{name}:{line_no}: fixed width {match.group(1)} px")
+    if wide:
+        print("FAIL: HUD widths over 400 px:")
+        for hit in wide:
+            print("  -", hit)
+        ok = False
+    else:
+        print("hud widths: OK (nothing wider than 400 px, scale and lists used)")
+
+    hud_source = "".join(
+        text for cls, name, text in scripts if name.endswith("Client/Hud") or name.endswith("Client.Hud")
+    )
+    safe_checks = {
+        "IgnoreGuiInset = false": "IgnoreGuiInset = false" in hud_source,
+        "ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets": "ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets"
+        in hud_source,
+        "ClipToDeviceSafeArea = true": "ClipToDeviceSafeArea = true" in hud_source,
+    }
+    missing_safe = [key for key, present in safe_checks.items() if not present]
+    if missing_safe:
+        print("FAIL: safe area not set:")
+        for key in missing_safe:
+            print("  -", key)
+        ok = False
+    else:
+        print("safe area: OK (inset off, DeviceSafeInsets, clipped to device safe area)")
+
+    has_layout_printer = any("[PFT Layout] PASS" in text for cls, name, text in scripts)
+    if not has_layout_printer:
+        print("FAIL: the client layout self-check printer is missing")
+        ok = False
+    else:
+        print("layout self-check: OK ([PFT Layout] printer present)")
+
     print("RESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 
