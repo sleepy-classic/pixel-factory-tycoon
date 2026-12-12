@@ -2210,6 +2210,16 @@ function Hud.init(appRef: any)
 	root.Size = UDim2.fromScale(1, 1)
 	root.Parent = screenGui
 
+	-- The ScreenGui keeps Roblox's top bar inset (IgnoreGuiInset = false), but
+	-- on a phone its content origin sits above the screen by the inset, so a
+	-- child at y = 0 lands at y = -58. Add the inset back exactly once, here.
+	-- Every other part of the HUD is positioned inside Root.
+	local insetY = 0
+	pcall(function()
+		insetY = GuiService:GetGuiInset().Y
+	end)
+	root.Position = UDim2.fromOffset(0, math.max(0, insetY))
+
 	flyLayer = Instance.new("Frame")
 	flyLayer.Name = "FlyLayer"
 	flyLayer.BackgroundTransparency = 1

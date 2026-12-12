@@ -2582,6 +2582,16 @@ function Hud.init(appRef: any)
 	root.Size = UDim2.fromScale(1, 1)
 	root.Parent = screenGui
 
+	-- The ScreenGui keeps Roblox's top bar inset (IgnoreGuiInset = false), but
+	-- on a phone its content origin sits above the screen by the inset, so a
+	-- child at y = 0 lands at y = -58. Add the inset back exactly once, here.
+	-- Every other part of the HUD is positioned inside Root.
+	local insetY = 0
+	pcall(function()
+		insetY = GuiService:GetGuiInset().Y
+	end)
+	root.Position = UDim2.fromOffset(0, math.max(0, insetY))
+
 	flyLayer = Instance.new("Frame")
 	flyLayer.Name = "FlyLayer"
 	flyLayer.BackgroundTransparency = 1
@@ -2651,6 +2661,13 @@ local HUD_NAME = "PixelFactoryHUD"
 local MIN_OBJECTS = 10
 local MAX_WAIT = 15
 
+-- Only the screens this game creates. Roblox's own Chat, BubbleChat, Freecam
+-- and similar ScreenGuis are not ours and are never reported.
+local LOCAL_SCREENS = {
+	PixelFactoryHUD = true,
+	PixelFactoryTutorial = true,
+}
+
 local SKIP_NAMES = {
 	ModalLayer = true,
 	Flash = true,
@@ -2696,9 +2713,13 @@ local function insideSkipped(object: GuiObject): boolean
 end
 
 -- Pure verdict, so the rule can be tested without Roblox.
-function LayoutCheck.verdict(count: number, width: number, height: number): string
+-- Any problem makes it FAIL, even when the object count is healthy.
+function LayoutCheck.verdict(count: number, width: number, height: number, problems: number?): string
 	if count < MIN_OBJECTS then
 		return string.format("[PFT Layout] FAIL: only %d objects - HUD missing or not built", count)
+	end
+	if (problems or 0) > 0 then
+		return string.format("[PFT Layout] FAIL: %d problems inside %dx%d", problems, width, height)
 	end
 	return string.format("[PFT Layout] PASS: %d objects inside %dx%d", count, width, height)
 end
@@ -2766,7 +2787,7 @@ local function checkScreen(gui: ScreenGui): (number, { string }, number, number)
 			local bp, bs = b.AbsolutePosition, b.AbsoluteSize
 			local overlapX = math.min(ap.X + as.X, bp.X + bs.X) - math.max(ap.X, bp.X)
 			local overlapY = math.min(ap.Y + as.Y, bp.Y + bs.Y) - math.max(ap.Y, bp.Y)
-			if overlapX > 4 and overlapY > 4 and reported < 8 then
+			if a ~= b and overlapX > 4 and overlapY > 4 and reported < 8 then
 				reported += 1
 				table.insert(problems, string.format("overlap %s and %s", a:GetFullName(), b:GetFullName()))
 			end
@@ -2842,7 +2863,7 @@ function LayoutCheck.run(reason: string?, force: boolean?): boolean
 	local checked = 0
 	local problems = {}
 	for _, screen in ipairs(gui:GetChildren()) do
-		if screen:IsA("ScreenGui") and screen.Enabled then
+		if screen:IsA("ScreenGui") and screen.Enabled and LOCAL_SCREENS[screen.Name] then
 			local count, found = checkScreen(screen)
 			checked += count
 			for _, line in ipairs(found) do
@@ -2851,10 +2872,10 @@ function LayoutCheck.run(reason: string?, force: boolean?): boolean
 		end
 	end
 
-	print(LayoutCheck.verdict(checked, viewport.X, viewport.Y))
 	for _, line in ipairs(problems) do
 		print("[PFT Layout]   " .. line)
 	end
+	print(LayoutCheck.verdict(checked, viewport.X, viewport.Y, #problems))
 	return #problems == 0 and checked >= MIN_OBJECTS
 end
 
@@ -4302,7 +4323,9 @@ local function safeInsets(): Vector2
 	return Vector2.new(0, 36)
 end
 
--- World point -> point inside the safe area of this ScreenGui.
+-- World point -> point in this ScreenGui's space. The ScreenGui keeps the
+-- Roblox inset off (IgnoreGuiInset = false) and its content origin sits above
+-- the screen by the inset, so the inset is added once here.
 local function worldToGui(position: Vector3): Vector2?
 	local camera = Workspace.CurrentCamera
 	if not camera then
@@ -4313,7 +4336,7 @@ local function worldToGui(position: Vector3): Vector2?
 		return nil
 	end
 	local inset = safeInsets()
-	return Vector2.new(point.X, point.Y - inset.Y)
+	return Vector2.new(point.X, point.Y + inset.Y)
 end
 
 local function screenBounds(): Vector2

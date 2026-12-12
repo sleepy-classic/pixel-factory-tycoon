@@ -351,16 +351,22 @@ end
 
 -- ---------------------------------------------------------------------------
 print("== layout rule ==")
-local low = LayoutCheck.verdict(0, 392, 739)
-local high = LayoutCheck.verdict(57, 392, 739)
+local low = LayoutCheck.verdict(0, 392, 739, 0)
+local high = LayoutCheck.verdict(57, 392, 739, 0)
+local dirty = LayoutCheck.verdict(67, 392, 739, 1)
 print("0 objects:  " .. low)
 print("57 objects: " .. high)
+print("67 objects, 1 problem: " .. dirty)
 if not string.find(low, "FAIL: only 0 objects - HUD missing or not built", 1, true) then
 	print("FAIL: the low count rule did not fail")
 	failed = true
 end
 if not string.find(high, "PASS: 57 objects inside 392x739", 1, true) then
 	print("FAIL: the normal rule did not pass")
+	failed = true
+end
+if not string.find(dirty, "FAIL", 1, true) then
+	print("FAIL: a problem list did not force FAIL")
 	failed = true
 end
 

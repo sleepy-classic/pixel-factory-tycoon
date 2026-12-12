@@ -59,7 +59,9 @@ local function safeInsets(): Vector2
 	return Vector2.new(0, 36)
 end
 
--- World point -> point inside the safe area of this ScreenGui.
+-- World point -> point in this ScreenGui's space. The ScreenGui keeps the
+-- Roblox inset off (IgnoreGuiInset = false) and its content origin sits above
+-- the screen by the inset, so the inset is added once here.
 local function worldToGui(position: Vector3): Vector2?
 	local camera = Workspace.CurrentCamera
 	if not camera then
@@ -70,7 +72,7 @@ local function worldToGui(position: Vector3): Vector2?
 		return nil
 	end
 	local inset = safeInsets()
-	return Vector2.new(point.X, point.Y - inset.Y)
+	return Vector2.new(point.X, point.Y + inset.Y)
 end
 
 local function screenBounds(): Vector2
