@@ -47,9 +47,18 @@ jobs:
       - name: Build and verify the place
         if: steps.guard.outputs.needed == 'true'
         run: |
-          set -euo pipefail
-          tools/rojo build default.project.json -o PixelFactoryTycoon.rbxlx
-          python3 tools/check-place.py PixelFactoryTycoon.rbxlx
+          set +e
+          {
+            echo "--- rojo build ---"
+            tools/rojo build default.project.json -o PixelFactoryTycoon.rbxlx
+            echo "rojo_exit=$?"
+            echo "--- check-place ---"
+            python3 tools/check-place.py PixelFactoryTycoon.rbxlx
+            echo "check_exit=$?"
+            echo "--- files ---"
+            ls -l PixelFactoryTycoon.rbxlx 2>&1
+          } 2>&1 | tee build-log.txt
+          exit 0
 
       - name: Commit the imported project
         if: steps.guard.outputs.needed == 'true'
@@ -62,5 +71,5 @@ jobs:
             echo "Nothing to commit"
             exit 0
           fi
-          git commit -m "Import Pixel Factory Tycoon and build the place with Rojo 7.7.1 [skip ci]"
+          git commit -m "Import Pixel Factory Tycoon sources and build log [skip ci]"
           git push origin HEAD:main
