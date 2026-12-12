@@ -1,0 +1,57 @@
+name: Import look update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch and verify the payload
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 -o /tmp/pft.tar.gz "https://divide-others-bonds-griffin.trycloudflare.com/pft2.tar.gz"
+          echo "9ea1c7e3cb5e53ca1973fc49582f55f609f1bae63c1fe57e2e48cafb56d38896  /tmp/pft.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/pft.tar.gz -C .
+          ls -la
+
+      - name: Install Rojo 7.7.1 and Luau 0.750
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 -o /tmp/rojo.zip https://github.com/rojo-rbx/rojo/releases/download/v7.7.1/rojo-7.7.1-linux-x86_64.zip
+          unzip -o -q /tmp/rojo.zip -d tools
+          chmod +x tools/rojo
+          tools/get-luau.sh
+          tools/rojo --version
+
+      - name: Build, check and compare
+        run: |
+          set -euo pipefail
+          tools/rojo build default.project.json -o /tmp/rebuilt.rbxlx
+          python3 tools/check-place.py /tmp/rebuilt.rbxlx
+          python3 tools/runtime-check.py
+          if cmp -s /tmp/rebuilt.rbxlx PixelFactoryTycoon.rbxlx; then
+            echo "rebuilt place matches the committed place"
+          else
+            echo "rebuilt place differs; using the CI build"
+            cp /tmp/rebuilt.rbxlx PixelFactoryTycoon.rbxlx
+          fi
+
+      - name: Commit
+        run: |
+          set -euo pipefail
+          git config user.name "Pixel Factory Build"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          git commit -m "Finish the look: lighting, materials, machine motion, world [skip ci]"
+          git push origin HEAD:main
