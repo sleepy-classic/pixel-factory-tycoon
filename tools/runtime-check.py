@@ -256,6 +256,48 @@ def read(path: str) -> str:
         return handle.read()
 
 
+LOOP_OPEN = re.compile(
+    r"(?:RenderStepped|Heartbeat|Stepped):Connect\(function|Effects\.step\(function"
+)
+
+
+def loop_violations(text: str):
+    """Line numbers of Instance.new calls inside a RenderStepped / Heartbeat
+    / Effects.step body. Indentation closes the block, which is reliable here
+    because every file is tab indented by one level per block."""
+    lines = text.splitlines()
+    out = []
+    for i, line in enumerate(lines):
+        if LOOP_OPEN.search(line):
+            base = len(line) - len(line.lstrip("\t"))
+            j = i + 1
+            while j < len(lines):
+                body = lines[j]
+                stripped = body.strip()
+                indent = len(body) - len(body.lstrip("\t"))
+                if stripped.startswith("end") and indent <= base:
+                    break
+                if "Instance.new" in body:
+                    out.append(j + 1)
+                j += 1
+    return out
+
+
+def pool_number(text: str, name: str):
+    match = re.search(r"Effects\." + name + r"\s*=\s*(\d+)", text)
+    return int(match.group(1)) if match else None
+
+
+def icon_coverage(machine_order: str, icon_text: str):
+    block = re.search(r"Config\.MachineOrder\s*=\s*\{(.*?)\n\}", machine_order, re.S)
+    names = re.findall(r'"([A-Za-z0-9_]+)"', block.group(1)) if block else []
+    missing = []
+    for name in names:
+        if not re.search(r"\n\t" + name + r" = \{\n", icon_text):
+            missing.append(name)
+    return names, missing
+
+
 def main() -> int:
     if not os.path.isfile(LUAU):
         print("FAIL: tools/luau/luau is missing. Run tools/get-luau.sh first.")
@@ -478,6 +520,75 @@ print(failed and "RESULT: FAIL" or "RESULT: PASS")
         .replace("@LAYOUT@", layout)
         .replace("@PROGRESSION@", progression)
     )
+    # ------------------------------------------------------------------
+    # Effects: pool cap, no Instance.new in a loop, 20 shop icons.
+    static_failed = False
+    print("== effects ==")
+
+    effects = read("src/ReplicatedStorage/PixelFactoryTycoon/Client/Effects.luau")
+    partview = read("src/ReplicatedStorage/PixelFactoryTycoon/Client/PartView.luau")
+    icons = read("src/ReplicatedStorage/PixelFactoryTycoon/Client/PixelIcon.luau")
+
+    parts = pool_number(effects, "PART_POOL")
+    sparks = pool_number(effects, "SPARK_POOL")
+    dust = pool_number(effects, "DUST_POOL")
+    coins = pool_number(effects, "COIN_POOL")
+    if None in (parts, sparks, dust, coins):
+        print("FAIL: a pool size is missing from Effects")
+        static_failed = True
+    else:
+        extra = parts + sparks + dust
+        print(
+            "effects pool: parts=%d sparks=%d dust=%d coins=%d, extra parts %d (limit 250)"
+            % (parts, sparks, dust, coins, extra)
+        )
+        if extra <= 0 or extra > 250:
+            print("FAIL: extra part budget is %d, must be 1..250" % extra)
+            static_failed = True
+        if "Effects.PART_POOL" not in partview or "Effects.SPARK_POOL" not in partview:
+            print("FAIL: PartView does not take its caps from Effects")
+            static_failed = True
+
+    if "[PFT Effects]" not in effects:
+        print("FAIL: the [PFT Effects] boot line is missing")
+        static_failed = True
+    else:
+        print("effects boot line: OK ([PFT Effects] with pool sizes)")
+
+    client_dir = os.path.join(SRC, "ReplicatedStorage", "PixelFactoryTycoon", "Client")
+    scanned, loops, violations = 0, 0, []
+    for name in sorted(os.listdir(client_dir)):
+        if not name.endswith(".luau"):
+            continue
+        text = read(os.path.join("src", "ReplicatedStorage", "PixelFactoryTycoon", "Client", name))
+        scanned += 1
+        loops += len(LOOP_OPEN.findall(text))
+        for line in loop_violations(text):
+            violations.append("%s:%d" % (name, line))
+
+    planted = "RunService.RenderStepped:Connect(function(delta)\n\tlocal x = Instance.new('Part')\nend)\n"
+    caught = loop_violations(planted)
+    if not caught:
+        print("FAIL: the no-Instance.new-in-loop rule did not catch a planted line")
+        static_failed = True
+    if violations:
+        print("FAIL: Instance.new inside a render / heartbeat body:")
+        for entry in violations:
+            print("  -", entry)
+        static_failed = True
+    else:
+        print(
+            "effects loops: %d render bodies in %d client modules, 0 Instance.new (rule test caught a planted one)"
+            % (loops, scanned)
+        )
+
+    order_names, missing_icons = icon_coverage(config, icons)
+    if missing_icons or len(order_names) != 20:
+        print("FAIL: shop icons: %d machines, missing %s" % (len(order_names), ", ".join(missing_icons) or "-"))
+        static_failed = True
+    else:
+        print("shop icons: 20 distinct pixel icons (6x6 mosaic)")
+
     source = PRELUDE + body
     with open(OUT, "w", encoding="utf-8") as handle:
         handle.write(source)
@@ -491,6 +602,9 @@ print(failed and "RESULT: FAIL" or "RESULT: PASS")
         return result.returncode
     if "RESULT: PASS" not in result.stdout:
         print("FAIL: runtime checks failed")
+        return 1
+    if static_failed:
+        print("FAIL: effects checks failed")
         return 1
     return 0
 

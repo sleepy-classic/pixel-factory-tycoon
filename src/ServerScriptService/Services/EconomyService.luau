@@ -77,6 +77,7 @@ function EconomyService.buildState(profile: any)
 		achievementCount = AchievementService.count(profile),
 		daily = daily,
 		tutorialDone = profile.tutorialDone == true,
+		soundMuted = profile.soundMuted == true,
 		contracts = Progression.contractsSnapshot(profile, machineCountFor(profile)),
 		plotUpgrades = profile.plotUpgrades or {},
 		passes = profile.passes or {},
@@ -324,6 +325,18 @@ function EconomyService.setTutorialDone(player: Player, done: any): (boolean, st
 	EconomyService.pushState(player, true)
 	task.spawn(DataService.save, player, false)
 	return true, done == true and "Tutorial saved." or "Tutorial will show again."
+end
+
+-- The mute flag lives on the profile, so it loads on the next join too.
+function EconomyService.setSoundMuted(player: Player, muted: any): (boolean, string)
+	local profile = DataService.get(player)
+	if not profile then
+		return false, "Profile not ready."
+	end
+	profile.soundMuted = muted == true
+	EconomyService.pushState(player, true)
+	task.spawn(DataService.save, player, false)
+	return true, profile.soundMuted and "Sound muted." or "Sound on."
 end
 
 function EconomyService.init()

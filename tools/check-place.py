@@ -245,7 +245,9 @@ def main() -> int:
     wanted_guis = ["PixelFactoryHUD", "PixelFactoryTutorial"]
     missing_guis = [name for name in wanted_guis if name not in gui_names]
     module_names = {name.rsplit("/", 1)[-1] for cls, name, text in scripts}
-    missing_modules = [name for name in ("Hud", "Tutorial", "LayoutCheck") if name not in module_names]
+    missing_modules = [
+        name for name in ("Hud", "Tutorial", "LayoutCheck", "Effects", "Sfx", "PixelIcon") if name not in module_names
+    ]
     if missing_guis or missing_modules:
         print("FAIL: StarterGui / client modules:")
         for name in missing_guis:
@@ -254,7 +256,7 @@ def main() -> int:
             print(f"  - module {name} is not in the place")
         ok = False
     else:
-        print("starter gui: OK (" + ", ".join(gui_names) + ") + Hud, Tutorial, LayoutCheck modules")
+        print("starter gui: OK (" + ", ".join(gui_names) + ") + Hud, Tutorial, LayoutCheck, Effects, Sfx, PixelIcon modules")
 
     has_layout_printer = any("[PFT Layout] PASS" in text for cls, name, text in scripts)
     if not has_layout_printer:
@@ -262,6 +264,13 @@ def main() -> int:
         ok = False
     else:
         print("layout self-check: OK ([PFT Layout] printer present)")
+
+    has_effects_printer = any("[PFT Effects]" in text for cls, name, text in scripts)
+    if not has_effects_printer:
+        print("FAIL: the [PFT Effects] boot printer is missing")
+        ok = False
+    else:
+        print("effects self-check: OK ([PFT Effects] boot line present)")
 
     print("RESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1

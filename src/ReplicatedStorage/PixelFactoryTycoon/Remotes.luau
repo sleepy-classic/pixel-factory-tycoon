@@ -28,6 +28,7 @@ Remotes.Definitions = {
 	ExpandPlot = "Function",
 	CollectAll = "Function",
 	SetTutorialDone = "Function",
+	SetSoundMuted = "Function",
 	GetServerTop = "Function",
 	GetLeaderboard = "Function",
 	-- Server -> client

@@ -19,6 +19,7 @@ local PlotView = require(script.Parent.PlotView)
 local MachineView = require(script.Parent.MachineView)
 local Tutorial = require(script.Parent.Tutorial)
 local LayoutCheck = require(script.Parent.LayoutCheck)
+local Sfx = require(script.Parent.Sfx)
 
 local App = {}
 
@@ -169,6 +170,8 @@ local function applyState(state: any)
 	end
 	App.state = state
 	App.ready = true
+	-- The saved mute flag follows the player across servers.
+	Sfx.setMuted(state.soundMuted == true)
 	App.onState:Fire(state)
 	Hud.refresh()
 
@@ -227,6 +230,7 @@ function App.init()
 		App.remotes[name] = folder:WaitForChild(name, 20)
 	end
 
+	Sfx.init()
 	Hud.init(App)
 	PartView.init(App.remotes)
 	PlotView.init(App)

@@ -126,6 +126,7 @@ local PlotView = require(script.Parent.PlotView)
 local MachineView = require(script.Parent.MachineView)
 local Tutorial = require(script.Parent.Tutorial)
 local LayoutCheck = require(script.Parent.LayoutCheck)
+local Sfx = require(script.Parent.Sfx)
 
 local App = {}
 
@@ -276,6 +277,8 @@ local function applyState(state: any)
 	end
 	App.state = state
 	App.ready = true
+	-- The saved mute flag follows the player across servers.
+	Sfx.setMuted(state.soundMuted == true)
 	App.onState:Fire(state)
 	Hud.refresh()
 
@@ -334,6 +337,7 @@ function App.init()
 		App.remotes[name] = folder:WaitForChild(name, 20)
 	end
 
+	Sfx.init()
 	Hud.init(App)
 	PartView.init(App.remotes)
 	PlotView.init(App)
@@ -369,6 +373,233 @@ return App
         </Item>
         <Item class="ModuleScript" referent="9">
           <Properties>
+            <string name="Name">Effects</string>
+            <string name="Source"><![CDATA[--[[
+	Effects
+	-------
+	One shared client tick for every bit of juice.
+
+	* Every animation (machine motion, part easing, coin flights, dust) is
+	  driven by the single RenderStepped loop in Effects.init. Nothing else in
+	  the client connects its own loop, so a phone pays for one pass per frame.
+	* Every effect is pooled and created once at boot. No Instance.new runs
+	  inside the tick, which is the rule the build check enforces.
+	* The extra part budget stays under 250:
+	      PartView parts 176 + PartView sparks 24 + dust 16 = 216.
+
+	Effects.coinFly and Effects.dust are the only entry points the HUD and the
+	part renderer need.
+]]
+
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
+local P = Config.Palette
+
+local Effects = {}
+
+-- Pool sizes. PartView reads PART_POOL and SPARK_POOL, so the budget is
+-- counted in exactly one place.
+Effects.PART_POOL = 176
+Effects.SPARK_POOL = 24
+Effects.DUST_POOL = 16
+Effects.COIN_POOL = 12
+Effects.PART_LIMIT = 250 -- the hard extra part budget from the brief
+
+Effects.onCoinArrive = nil -- set by the HUD: gold flash on the counter
+
+local booted = false
+local folder: Folder? = nil
+local coinLayer: Instance? = nil
+local clock = 0
+local updaters = {}
+
+local dust = {}   -- array of { part, life, ttl, vx, vy, vz, size }
+local dustCursor = 1
+local coins = {}  -- array of { frame, from, to, t, active }
+local coinCursor = 1
+
+local function makeDustPart(): Part
+	local part = Instance.new("Part")
+	part.Name = "PFTDust"
+	part.Size = Vector3.new(0.55, 0.55, 0.55)
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = P.SteelLight
+	part.Transparency = 1
+	part.Parent = folder
+	return part
+end
+
+local function makeCoinFrame(): Frame
+	local frame = Instance.new("Frame")
+	frame.Name = "CoinFly"
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.Size = UDim2.fromOffset(14, 14)
+	frame.BackgroundColor3 = P.Gold
+	frame.BorderSizePixel = 0
+	frame.Visible = false
+	frame.ZIndex = 40
+	frame.Parent = coinLayer
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = P.Ink
+	stroke.Thickness = 2
+	stroke.LineJoinMode = Enum.LineJoinMode.Miter
+	stroke.Parent = frame
+	return frame
+end
+
+-- Registers an updater with the shared tick. Returns nothing; updaters live
+-- for the session, which is what the client needs.
+function Effects.step(fn: (number) -> ())
+	table.insert(updaters, fn)
+end
+
+function Effects.time(): number
+	return clock
+end
+
+-- A gold square flies from a screen point to the coin counter.
+function Effects.coinFly(from: Vector2, to: Vector2)
+	for _ = 1, #coins do
+		local entry = coins[coinCursor]
+		coinCursor = coinCursor % #coins + 1
+		if entry and not entry.active then
+			entry.active = true
+			entry.t = 0
+			entry.from = from
+			entry.to = to
+			entry.frame.Position = UDim2.fromOffset(from.X, from.Y)
+			entry.frame.Size = UDim2.fromOffset(16, 16)
+			entry.frame.BackgroundTransparency = 0
+			entry.frame.Visible = true
+			return
+		end
+	end
+end
+
+-- A short dust puff where a machine was placed.
+function Effects.dust(position: Vector3)
+	for _ = 1, 4 do
+		local entry = dust[dustCursor]
+		dustCursor = dustCursor % #dust + 1
+		if entry then
+			local angle = math.random() * math.pi * 2
+			local speed = 2.2 + math.random() * 2.6
+			entry.life = 0
+			entry.ttl = 0.32 + math.random() * 0.14
+			entry.vx = math.cos(angle) * speed
+			entry.vz = math.sin(angle) * speed
+			entry.vy = 1.6 + math.random() * 1.8
+			entry.size = 0.35 + math.random() * 0.35
+			entry.part.Size = Vector3.new(entry.size, entry.size, entry.size)
+			entry.part.Position = position + Vector3.new(
+				(math.random() - 0.5) * 1.2,
+				math.random() * 0.4,
+				(math.random() - 0.5) * 1.2
+			)
+			entry.part.Transparency = 0.15
+		end
+	end
+end
+
+function Effects.extraParts(): number
+	return Effects.PART_POOL + Effects.SPARK_POOL + Effects.DUST_POOL
+end
+
+function Effects.budgetLine(): string
+	return string.format(
+		"[PFT Effects] pools: parts=%d sparks=%d dust=%d coins=%d | extra parts %d/%d",
+		Effects.PART_POOL,
+		Effects.SPARK_POOL,
+		Effects.DUST_POOL,
+		Effects.COIN_POOL,
+		Effects.extraParts(),
+		Effects.PART_LIMIT
+	)
+end
+
+-- One tick. No Instance.new below this line.
+local function tick(delta: number)
+	clock += math.min(delta, 0.1)
+
+	for _, fn in ipairs(updaters) do
+		fn(delta)
+	end
+
+	for _, entry in ipairs(dust) do
+		if entry.part.Transparency < 1 then
+			entry.life += delta
+			if entry.life >= entry.ttl then
+				entry.part.Transparency = 1
+			else
+				local k = entry.life
+				entry.part.Position = entry.part.Position + Vector3.new(entry.vx, entry.vy, entry.vz) * delta
+				entry.vx *= 0.92
+				entry.vz *= 0.92
+				entry.vy = entry.vy * 0.94 + 0.5 * delta
+				entry.part.Transparency = 0.15 + (k / entry.ttl) * 0.85
+			end
+		end
+	end
+
+	for _, entry in ipairs(coins) do
+		if entry.active then
+			entry.t += delta / 0.34
+			local t = math.min(entry.t, 1)
+			local eased = t * t
+			local x = entry.from.X + (entry.to.X - entry.from.X) * eased
+			local y = entry.from.Y + (entry.to.Y - entry.from.Y) * eased - math.sin(t * math.pi) * 18
+			entry.frame.Position = UDim2.fromOffset(x, y)
+			entry.frame.Size = UDim2.fromOffset(16 - 8 * t, 16 - 8 * t)
+			if t >= 1 then
+				entry.active = false
+				entry.frame.Visible = false
+				if Effects.onCoinArrive then
+					Effects.onCoinArrive()
+				end
+			end
+		end
+	end
+end
+
+function Effects.init(layer: Instance?)
+	if booted then
+		coinLayer = layer or coinLayer
+		return
+	end
+	booted = true
+	coinLayer = layer
+
+	folder = Instance.new("Folder")
+	folder.Name = "PFT_Effects"
+	folder.Parent = Workspace
+
+	for _ = 1, Effects.DUST_POOL do
+		table.insert(dust, { part = makeDustPart(), life = 0, ttl = 0, vx = 0, vy = 0, vz = 0, size = 0.5 })
+	end
+	if coinLayer then
+		for _ = 1, Effects.COIN_POOL do
+			table.insert(coins, { frame = makeCoinFrame(), from = Vector2.new(0, 0), to = Vector2.new(0, 0), t = 1, active = false })
+		end
+	end
+
+	RunService.RenderStepped:Connect(tick)
+	print(Effects.budgetLine())
+end
+
+return Effects
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="10">
+          <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--[[
 	Hud
@@ -401,6 +632,9 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
 local Theme = require(script.Parent.Theme)
+local Effects = require(script.Parent.Effects)
+local Sfx = require(script.Parent.Sfx)
+local PixelIcon = require(script.Parent.PixelIcon)
 
 local P = Config.Palette
 
@@ -435,6 +669,12 @@ local lastRebirths = nil
 local panelRebuildAt = 0
 local panelSelectedRefresh = nil
 local panelConnection = nil
+
+-- Celebrations and sound state.
+local banner, bannerTitle, bannerSub = nil, nil, nil
+local bannerToken = 0
+local contractReady = {}
+local contractSeen = false
 
 local PANEL_TITLES = {
 	shop = "MACHINE SHOP",
@@ -939,18 +1179,12 @@ local function buildShop(parent: Instance)
 			size = UDim2.fromOffset(52, 52),
 			position = UDim2.fromOffset(10, 24),
 			parent = card,
-			color = accent,
-			shadow = false,
-			stroke = P.Ink,
-		})
-		Theme.label({
-			text = def.icon or "?",
-			size = UDim2.fromScale(1, 1),
 			color = P.Ink,
-			textSize = 22,
-			align = Enum.TextXAlignment.Center,
-			parent = iconBox,
+			shadow = false,
+			stroke = accent,
 		})
+		-- Each machine has its own 6x6 mosaic icon, readable at 40 px.
+		PixelIcon.draw(iconBox, machineType, 40, accent)
 
 		Theme.label({
 			text = string.upper(def.name),
@@ -1043,6 +1277,7 @@ local function buildUpgrades(parent: Instance)
 		widenButton.Activated:Connect(function()
 			local ok, result = app.request("ExpandPlot")
 			if ok then
+				Sfx.play("buy")
 				Hud.toast("PLOT", (result and result.message) or "Plot widened.", "gold")
 				Hud.openPanel("upgrades")
 			end
@@ -1147,6 +1382,7 @@ local function buildUpgrades(parent: Instance)
 			end
 			local ok = app.request("UpgradeMachine", selected.id)
 			if ok then
+				Sfx.play("upgrade")
 				Hud.openPanel("upgrades")
 			end
 		end)
@@ -1451,6 +1687,7 @@ local function buildRebirth(parent: Instance)
 		action.Activated:Connect(function()
 			local ok = app.request("ClaimPlot", info.index)
 			if ok then
+				Sfx.play("buy")
 				Hud.closePanel()
 				Hud.openPanel("rebirth")
 			end
@@ -1511,6 +1748,7 @@ local function buildQuests(parent: Instance)
 	collectButton.Activated:Connect(function()
 		local ok, result = app.request("CollectAll")
 		if ok then
+			Sfx.play("collect")
 			Hud.toast("COLLECT", (result and result.message) or "Parts collected.", "gold")
 		end
 	end)
@@ -1595,6 +1833,7 @@ local function buildQuests(parent: Instance)
 	claimButton.Activated:Connect(function()
 		local ok = app.request("ClaimDaily")
 		if ok then
+			Sfx.play("claim")
 			Hud.openPanel("quests")
 		end
 	end)
@@ -1650,6 +1889,7 @@ local function buildQuests(parent: Instance)
 		claim.Activated:Connect(function()
 			local ok = app.request("ClaimQuest", quest.index)
 			if ok then
+				Sfx.play("claim")
 				Hud.openPanel("quests")
 			end
 		end)
@@ -1711,6 +1951,7 @@ local function buildQuests(parent: Instance)
 		contractClaim.Activated:Connect(function()
 			local ok = app.request("ClaimContract", contract.id)
 			if ok then
+				Sfx.play("claim")
 				Hud.openPanel("quests")
 			end
 		end)
@@ -1858,7 +2099,66 @@ local function buildSettings(parent: Instance)
 		end)
 	end)
 
-	sectionTitle(parent, "PASSES", 2)
+	-- Sound on/off. The flag is saved on the profile, so it survives a rejoin.
+	local soundCard = Theme.panel({
+		name = "Sound",
+		size = UDim2.new(1, 0, 0, 76),
+		parent = parent,
+		color = P.InkSoft,
+		stroke = P.Teal,
+		layoutOrder = 2,
+	})
+	Theme.label({
+		text = "SOUND",
+		size = UDim2.new(1, -150, 0, 24),
+		position = UDim2.fromOffset(10, 10),
+		color = P.Teal,
+		textSize = 18,
+		parent = soundCard,
+	})
+	Theme.label({
+		text = "Quiet cues for buying, selling and rewards.",
+		size = UDim2.new(1, -150, 0, 28),
+		position = UDim2.fromOffset(10, 34),
+		color = P.Grey,
+		textSize = 12,
+		textScaled = false,
+		wrap = true,
+		parent = soundCard,
+	})
+	local soundButton = Theme.button({
+		name = "SoundToggle",
+		text = "SOUND ON",
+		size = UDim2.fromOffset(124, 56),
+		position = UDim2.new(1, -132, 0, 10),
+		color = P.Teal,
+		textColor = P.Ink,
+		textSize = 15,
+		parent = soundCard,
+	})
+	local function mutedNow(): boolean
+		return app.state.soundMuted == true
+	end
+	local function refreshSound()
+		if mutedNow() then
+			setButton(soundButton, "MUTED", P.PanelLight, P.Grey)
+		else
+			setButton(soundButton, "SOUND ON", P.Teal, P.Ink)
+		end
+	end
+	soundButton.Activated:Connect(function()
+		local nextMuted = not mutedNow()
+		Sfx.setMuted(nextMuted)
+		app.state.soundMuted = nextMuted
+		refreshSound()
+		if not nextMuted then
+			Sfx.play("click")
+		end
+		app.request("SetSoundMuted", nextMuted)
+	end)
+	refreshSound()
+
+	sectionTitle(parent, "PASSES", 3)
 	local passInfo = {
 		{ key = "DoubleCoins", name = "2X COINS", text = "Every sale gives double coins.", color = P.Gold },
 		{ key = "AutoCollect", name = "AUTO-COLLECT", text = "Stray parts sell themselves every few seconds.", color = P.Teal },
@@ -1867,7 +2167,7 @@ local function buildSettings(parent: Instance)
 	local passRows = {}
 	for index, info in ipairs(passInfo) do
 		local passId = Config.Monetization.GamePasses[info.key] or 0
-		local card = row(parent, 76, 2 + index, P.SteelDark)
+		local card = row(parent, 76, 4 + index, P.SteelDark)
 		Theme.label({
 			text = info.name,
 			size = UDim2.new(1, -150, 0, 24),
@@ -1908,7 +2208,7 @@ local function buildSettings(parent: Instance)
 	end
 
 	local productId = Config.Monetization.Products.CoinPack or 0
-	local productCard = row(parent, 76, 7, P.SteelDark)
+	local productCard = row(parent, 76, 8, P.SteelDark)
 	Theme.label({
 		text = "COIN PACK",
 		size = UDim2.new(1, -150, 0, 24),
@@ -1945,7 +2245,7 @@ local function buildSettings(parent: Instance)
 		promptProduct(productId)
 	end)
 
-	sectionTitle(parent, "YOUR STATS", 8)
+	sectionTitle(parent, "YOUR STATS", 9)
 	local statValues = {}
 	local stats = {
 		{ "Parts sold", "partsSold", false },
@@ -1957,7 +2257,7 @@ local function buildSettings(parent: Instance)
 		{ "Achievements", "achievements", "achievements" },
 	}
 	for index, entry in ipairs(stats) do
-		local card, valueLabel = statLabel(parent, entry[1], 8 + index)
+		local card, valueLabel = statLabel(parent, entry[1], 9 + index)
 		table.insert(statValues, { entry = entry, label = valueLabel })
 	end
 
@@ -1973,6 +2273,7 @@ local function buildSettings(parent: Instance)
 	})
 
 	return function()
+		refreshSound()
 		for _, entry in ipairs(passRows) do
 			local owned = app.state.passes and app.state.passes[entry.key]
 			if owned then
@@ -2735,6 +3036,43 @@ local function buildModal()
 	flash.Parent = root
 end
 
+local function buildCelebrate()
+	banner = Theme.panel({
+		name = "Celebrate",
+		size = UDim2.new(1, -40, 0, 62),
+		position = UDim2.new(0.5, 0, 0, 92),
+		anchorPoint = Vector2.new(0.5, 0),
+		parent = root,
+		color = P.Gold,
+		stroke = P.Ink,
+		zIndex = 52,
+	})
+	banner.Visible = false
+	bannerTitle = Theme.label({
+		name = "Title",
+		text = "",
+		size = UDim2.new(1, -20, 0, 32),
+		position = UDim2.fromOffset(10, 5),
+		color = P.Ink,
+		textSize = 24,
+		align = Enum.TextXAlignment.Center,
+		parent = banner,
+		zIndex = 53,
+	})
+	bannerSub = Theme.label({
+		name = "Sub",
+		text = "",
+		size = UDim2.new(1, -20, 0, 20),
+		position = UDim2.fromOffset(10, 35),
+		color = P.Ink,
+		textSize = 13,
+		textScaled = false,
+		align = Enum.TextXAlignment.Center,
+		parent = banner,
+		zIndex = 53,
+	})
+end
+
 -- ---------------------------------------------------------------------------
 -- Public
 -- ---------------------------------------------------------------------------
@@ -2761,8 +3099,35 @@ function Hud.refresh()
 
 	if lastRebirths and (state.rebirths or 0) > lastRebirths then
 		Hud.flash(P.Orange)
+		Hud.celebrate(
+			"REBIRTH " .. tostring(state.rebirths),
+			"Permanent bonus x" .. string.format("%.2f", state.multiplier or 1),
+			P.Orange
+		)
+		Sfx.play("rebirth")
 	end
 	lastRebirths = state.rebirths or 0
+
+	-- A contract that just became ready gets one clear tick and a small banner.
+	local contracts = state.contracts
+	if type(contracts) == "table" then
+		for _, contract in ipairs(contracts) do
+			local id = contract.id
+			if id then
+				local ready = contract.canClaim == true and contract.claimed ~= true
+				if ready and not contractReady[id] then
+					contractReady[id] = true
+					if contractSeen then
+						Sfx.play("contract")
+						Hud.celebrate("CONTRACT READY", contract.text or "Claim it in QUESTS", P.Gold)
+					end
+				elseif not ready and contract.claimed ~= true then
+					contractReady[id] = nil
+				end
+			end
+		end
+		contractSeen = true
+	end
 
 	if panelRefresh and panel.Visible and os.clock() > panelRebuildAt then
 		panelRebuildAt = os.clock() + 0.15
@@ -2790,14 +3155,33 @@ local function coinScreenCenter(): Vector2
 	return coinValue.AbsolutePosition + coinValue.AbsoluteSize / 2
 end
 
--- A small gold square flies from the machine to the coin counter once per sale.
--- Pooled nothing, capped at 1 new fly every 0.12 s and a 0.38 s life.
+-- Gold flash on the coin counter when a flying coin lands.
+local lastSaleClick = 0
+local function coinFlash()
+	if not coinCard then
+		return
+	end
+	-- A very soft click, at most four per second, so selling never gets noisy.
+	local now = os.clock()
+	if now - lastSaleClick > 0.25 then
+		lastSaleClick = now
+		Sfx.play("click")
+	end
+	coinCard.BackgroundColor3 = P.Gold
+	TweenService:Create(coinCard, TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		BackgroundColor3 = P.Ink,
+	}):Play()
+	Theme.pop(coinCard)
+end
+
+-- A small gold square flies from the machine to the coin counter.
+-- The frames are pooled in Effects; this only throttles and converts the point.
 local function flyCoin(worldPosition: Vector3)
-	if not flyLayer or not Workspace.CurrentCamera then
+	if not Workspace.CurrentCamera then
 		return
 	end
 	local now = os.clock()
-	if now - lastFlyAt < 0.12 then
+	if now - lastFlyAt < 0.1 then
 		return
 	end
 	lastFlyAt = now
@@ -2806,44 +3190,43 @@ local function flyCoin(worldPosition: Vector3)
 	if not onScreen then
 		return
 	end
-
-	local dot = Instance.new("Frame")
-	dot.Name = "CoinFly"
-	dot.AnchorPoint = Vector2.new(0.5, 0.5)
-	dot.Size = UDim2.fromOffset(16, 16)
-	dot.Position = UDim2.fromOffset(point.X, point.Y)
-	dot.BackgroundColor3 = P.Gold
-	dot.BorderSizePixel = 0
-	dot.ZIndex = 40
-	dot.Parent = flyLayer
-	Theme.stroke(dot, P.Ink, 2)
-
-	local target = coinScreenCenter()
-	dot.Position = UDim2.fromOffset(point.X, point.Y)
-	TweenService:Create(dot, TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-		Position = UDim2.fromOffset(target.X, target.Y),
-		Size = UDim2.fromOffset(8, 8),
-		BackgroundTransparency = 0.15,
-	}):Play()
-	task.delay(0.4, function()
-		if dot.Parent then
-			dot:Destroy()
-		end
-		if coinCard then
-			Theme.pop(coinCard)
-		end
-	end)
+	Effects.coinFly(Vector2.new(point.X, point.Y), coinScreenCenter())
 end
 
 function Hud.flyCoin(worldPosition: Vector3)
 	flyCoin(worldPosition)
 end
 
--- Buy feedback: a short pop on the coin card, well under 0.3 s each way.
+-- Buy feedback: a short pop on the coin card and a soft switch click.
+-- The dust puff is spawned by PartView from the server's world point.
 function Hud.popBuy()
 	if coinCard then
 		Theme.pop(coinCard)
 	end
+	Sfx.play("buy")
+end
+
+-- Short celebration banner, well under one second on screen.
+function Hud.celebrate(title: string, sub: string, color: Color3?)
+	if not banner then
+		return
+	end
+	bannerToken += 1
+	local token = bannerToken
+	bannerTitle.Text = title
+	bannerSub.Text = sub or ""
+	banner.BackgroundColor3 = color or P.Gold
+	banner.Visible = true
+	banner.Size = UDim2.new(0.86, 0, 0, 62)
+	TweenService:Create(banner, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size = UDim2.new(1, -40, 0, 62),
+	}):Play()
+	task.delay(0.82, function()
+		if token ~= bannerToken then
+			return
+		end
+		banner.Visible = false
+	end)
 end
 
 -- Screen point of a bottom bar tab, used by the tutorial arrow.
@@ -2909,14 +3292,19 @@ function Hud.init(appRef: any)
 	flyLayer.ZIndex = 30
 	flyLayer.Parent = root
 
+	-- Pooled coin flights and dust live in Effects and ride one shared tick.
+	Effects.init(flyLayer)
+	Effects.onCoinArrive = coinFlash
+
 	safePart("toasts", buildToasts)
 	safePart("top bar", buildTopBar)
 	safePart("bottom bar", buildBottomBar)
 	safePart("panel shell", buildPanelShell)
 	safePart("build bar", buildBuildBar)
 	safePart("modal", buildModal)
+	safePart("celebrate", buildCelebrate)
 
-	RunService.RenderStepped:Connect(function(delta)
+	Effects.step(function(delta)
 		local target = (app.state and app.state.coins) or 0
 		coinShown += (target - coinShown) * math.min(1, delta * 9)
 		if math.abs(target - coinShown) < 0.5 then
@@ -2934,7 +3322,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="10">
+        <Item class="ModuleScript" referent="11">
           <Properties>
             <string name="Name">LayoutCheck</string>
             <string name="Source"><![CDATA[--[[
@@ -3236,7 +3624,7 @@ return LayoutCheck
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="11">
+        <Item class="ModuleScript" referent="12">
           <Properties>
             <string name="Name">MachineView</string>
             <string name="Source"><![CDATA[--[[
@@ -3254,7 +3642,9 @@ return LayoutCheck
 ]]
 
 local CollectionService = game:GetService("CollectionService")
-local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Effects = require(script.Parent.Effects)
 
 local MachineView = {}
 
@@ -3263,8 +3653,6 @@ local OFF_COLOR = Color3.fromRGB(34, 36, 44)
 
 local entries = {}          -- array of entry tables
 local byModel = {}          -- [Model] = entry
-
-local clock = 0
 
 local function applyGlow(entry: any)
 	local glow = entry.glow
@@ -3341,11 +3729,15 @@ local function animate(entry: any)
 	if not (moving and moving.Parent) then
 		return
 	end
+	local glow = entry.glow
 	if not entry.running then
 		moving.CFrame = entry.base
+		if glow then
+			glow.Transparency = 0
+		end
 		return
 	end
-	local t = clock + entry.phase
+	local t = Effects.time() + entry.phase
 	local motion = entry.motion
 	if motion == "spin" then
 		moving.CFrame = entry.base * CFrame.Angles(0, t * 3.2, 0)
@@ -3353,8 +3745,15 @@ local function animate(entry: any)
 		moving.CFrame = entry.base * CFrame.new(0, -math.abs(math.sin(t * 4.5)) * 0.34, 0)
 	elseif motion == "sweep" then
 		moving.CFrame = entry.base * CFrame.Angles(0, math.sin(t * 2.6) * 0.55, 0)
-	else -- slide
+	elseif motion == "door" then
+		-- furnace door: swings open and shut on its hinge
+		moving.CFrame = entry.base * CFrame.Angles(-math.abs(math.sin(t * 2.2)) * 1.0, 0, 0)
+	else -- slide: a belt that scrolls along its length
 		moving.CFrame = entry.base * CFrame.new(0, 0, math.sin(t * 5) * 0.55)
+	end
+	if glow then
+		-- one shared pulse: the neon part breathes while the machine works
+		glow.Transparency = 0.04 + 0.16 * (0.5 + 0.5 * math.sin(t * 4.2))
 	end
 end
 
@@ -3366,8 +3765,8 @@ function MachineView.init()
 	CollectionService:GetInstanceAddedSignal(TAG):Connect(watch)
 	CollectionService:GetInstanceRemovedSignal(TAG):Connect(unwatch)
 
-	RunService.RenderStepped:Connect(function(delta)
-		clock += math.min(delta, 0.1)
+	-- The one shared tick from Effects drives every machine. No per-machine loop.
+	Effects.step(function(_delta)
 		for _, entry in ipairs(entries) do
 			animate(entry)
 		end
@@ -3383,7 +3782,7 @@ return MachineView
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="12">
+        <Item class="ModuleScript" referent="13">
           <Properties>
             <string name="Name">PartView</string>
             <string name="Source"><![CDATA[--[[
@@ -3408,6 +3807,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
 local Theme = require(script.Parent.Theme)
+local Effects = require(script.Parent.Effects)
 
 local PartView = {}
 
@@ -3416,9 +3816,10 @@ PartView.onCoinFly = nil
 PartView.onBuild = nil
 
 local STRIDE = 6
-local MAX_PARTS = 420
+-- Pool caps come from Effects, so one module owns the extra part budget.
+local MAX_PARTS = Effects.PART_POOL
 local MAX_POPUPS = 14
-local MAX_CUBES = 48
+local MAX_CUBES = Effects.SPARK_POOL
 
 local folder: Folder? = nil
 local active: { [number]: any } = {}   -- id -> { part, target, colorIndex, plot, angle }
@@ -3649,8 +4050,14 @@ local function onFx(event: any)
 			end
 		end
 	end
-	if event.kind == "build" and PartView.onBuild then
-		PartView.onBuild(event)
+	if event.kind == "build" then
+		-- The server sends the world point, so the puff lands on the new machine.
+		if type(event.wx) == "number" and type(event.wz) == "number" then
+			Effects.dust(Vector3.new(event.wx, event.wy or 13, event.wz))
+		end
+		if PartView.onBuild then
+			PartView.onBuild(event)
+		end
 	end
 end
 
@@ -3669,7 +4076,8 @@ function PartView.init(remotes: any)
 	remotes.PartsSync.OnClientEvent:Connect(onSnapshot)
 	remotes.FxEvent.OnClientEvent:Connect(onFx)
 
-	RunService.RenderStepped:Connect(function(delta)
+	-- Rides the one shared Effects tick; nothing is created in here.
+	Effects.step(function(delta)
 		local alpha = 1 - math.exp(-delta * 18)
 		for _, entry in pairs(active) do
 			local current = entry.part.Position
@@ -3699,7 +4107,279 @@ return PartView
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="13">
+        <Item class="ModuleScript" referent="14">
+          <Properties>
+            <string name="Name">PixelIcon</string>
+            <string name="Source"><![CDATA[--[[
+	PixelIcon
+	---------
+	Twenty distinct 6x6 mosaic icons for the machine shop, drawn from plain
+	Frames. Same pixel look as the world, no images.
+
+	Pattern characters:
+		.  empty
+		a  machine accent colour
+		d  ink (dark)
+		l  steel light
+		w  white
+		g  gold
+		t  teal
+		o  orange
+		r  red
+		e  green
+
+	Each icon is about 30 tiny frames at 40 px, so all twenty cost roughly 600
+	light Frames and only while the shop panel is open.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
+local P = Config.Palette
+
+local PixelIcon = {}
+
+local GRID = 6
+
+local PATTERNS = {
+	conveyor = {
+		"......",
+		"aaaaaa",
+		"dddddd",
+		"aaaaaa",
+		"......",
+		"......",
+	},
+	dropper = {
+		"aaaaaa",
+		".aaaa.",
+		"..aa..",
+		"..aa..",
+		"..dd..",
+		"......",
+	},
+	premiumDropper = {
+		"aaaaaa",
+		".awwa.",
+		".aawa.",
+		"..aa..",
+		"..gg..",
+		"......",
+	},
+	seller = {
+		"..gg..",
+		".gddg.",
+		".gddg.",
+		"..gg..",
+		".aaaa.",
+		"......",
+	},
+	collector = {
+		".a..a.",
+		".aaaa.",
+		"..aa..",
+		".a..a.",
+		".a..a.",
+		"......",
+	},
+	storage = {
+		".aaaa.",
+		".aaaa.",
+		"..dd..",
+		".aaaa.",
+		".aaaa.",
+		"......",
+	},
+	upgrader2 = {
+		"..aa..",
+		".a..a.",
+		"a....a",
+		"..aa..",
+		"..aa..",
+		"......",
+	},
+	furnace = {
+		"aaaaaa",
+		"adddda",
+		"adoood",
+		"adoood",
+		"adddda",
+		"......",
+	},
+	washer = {
+		".aaaa.",
+		"atttta",
+		"atddta",
+		"atddta",
+		"atttta",
+		".aaaa.",
+	},
+	painter = {
+		"..aa..",
+		".aaaa.",
+		".aaaa.",
+		".aaaa.",
+		".aaaa.",
+		"..aa..",
+	},
+	upgrader5 = {
+		"aaaaaa",
+		".dddd.",
+		"aaaaaa",
+		".dddd.",
+		"aaaaaa",
+		"......",
+	},
+	booster = {
+		"...aa.",
+		"..aa..",
+		".aaaa.",
+		"...aa.",
+		"..aa..",
+		".a....",
+	},
+	upgrader10 = {
+		"..aa..",
+		".a..a.",
+		"aa..aa",
+		".a..a.",
+		"..aa..",
+		"......",
+	},
+	splitter = {
+		"aa....",
+		"..aa..",
+		"....aa",
+		"....aa",
+		"..aa..",
+		"aa....",
+	},
+	compactor = {
+		"aaaaaa",
+		"..dd..",
+		"..dd..",
+		"aaaaaa",
+		".dddd.",
+		"......",
+	},
+	qualityLab = {
+		"..aa..",
+		"..aa..",
+		".aaaa.",
+		"aaaaaa",
+		"aaaaaa",
+		".aaaa.",
+	},
+	recycler = {
+		"..aa..",
+		".a..a.",
+		"a....a",
+		".aaaa.",
+		".a..a.",
+		"...aa.",
+	},
+	autoRepair = {
+		"..aa..",
+		"..aa..",
+		"aaaaaa",
+		"aaaaaa",
+		"..aa..",
+		"..aa..",
+	},
+	upgrader20 = {
+		"..aa..",
+		".a..a.",
+		"a....a",
+		".a..a.",
+		"..aa..",
+		"..gg..",
+	},
+	megaFurnace = {
+		"a....a",
+		"a....a",
+		"aaaaaa",
+		"adoood",
+		"adoood",
+		"aaaaaa",
+	},
+}
+
+local FALLBACK = {
+	"aaaaaa",
+	"a....a",
+	"a....a",
+	"a....a",
+	"a....a",
+	"aaaaaa",
+}
+
+local COLOR = {
+	d = P.Ink,
+	l = P.SteelLight,
+	w = P.White,
+	g = P.Gold,
+	t = P.Teal,
+	o = P.Orange,
+	r = P.Red,
+	e = P.Green,
+}
+
+-- Draws an icon centred in parent. size is the icon's square edge in pixels.
+function PixelIcon.draw(parent: Instance, machineType: string, size: number, accent: Color3?): Frame
+	local pattern = PATTERNS[machineType] or FALLBACK
+	local holder = Instance.new("Frame")
+	holder.Name = "PixelIcon"
+	holder.BackgroundTransparency = 1
+	holder.AnchorPoint = Vector2.new(0.5, 0.5)
+	holder.Position = UDim2.fromScale(0.5, 0.5)
+	holder.Size = UDim2.fromOffset(size, size)
+	holder.ClipsDescendants = false
+	holder.Parent = parent
+
+	local cell = size / GRID
+	local step = math.floor(cell + 0.5)
+	local offset = math.floor((size - step * GRID) / 2)
+	local accentColor = accent or P.Gold
+
+	for row = 1, GRID do
+		local line = pattern[row] or "......"
+		for col = 1, GRID do
+			local char = string.sub(line, col, col)
+			if char ~= "." then
+				local color = char == "a" and accentColor or COLOR[char]
+				if color then
+					local pixel = Instance.new("Frame")
+					pixel.Name = "px"
+					pixel.BorderSizePixel = 0
+					pixel.BackgroundColor3 = color
+					pixel.Size = UDim2.fromOffset(step, step)
+					pixel.Position = UDim2.fromOffset(offset + (col - 1) * step, offset + (row - 1) * step)
+					pixel.Parent = holder
+				end
+			end
+		end
+	end
+
+	return holder
+end
+
+function PixelIcon.has(machineType: string): boolean
+	return PATTERNS[machineType] ~= nil
+end
+
+function PixelIcon.count(): number
+	local total = 0
+	for _ in pairs(PATTERNS) do
+		total += 1
+	end
+	return total
+end
+
+return PixelIcon
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="15">
           <Properties>
             <string name="Name">PlotView</string>
             <string name="Source"><![CDATA[--[[
@@ -4268,7 +4948,96 @@ return PlotView
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="14">
+        <Item class="ModuleScript" referent="16">
+          <Properties>
+            <string name="Name">Sfx</string>
+            <string name="Source"><![CDATA[--[[
+	Sfx
+	---
+	Quiet interface cues from Roblox's built-in sound library. No uploads, no
+	asset ids, low volume. Six pooled Sound instances play every cue, so a tap
+	never creates an Instance.
+
+	The mute flag is saved on the server (profile.soundMuted), so the setting
+	stays when the player rejoins. Sfx.muted is only the local reflection.
+]]
+
+local SoundService = game:GetService("SoundService")
+
+local Sfx = {}
+
+Sfx.muted = false
+Sfx.POOL = 6
+
+-- Built-in samples that ship with the client. Pitch and volume make the
+-- different cues read apart.
+local CUES = {
+	click = { id = "rbxasset://sounds/clickfast.wav", volume = 0.16, pitch = 1.9 },
+	buy = { id = "rbxasset://sounds/switch.wav", volume = 0.20, pitch = 1.15 },
+	upgrade = { id = "rbxasset://sounds/snap.mp3", volume = 0.18, pitch = 1.35 },
+	claim = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.16, pitch = 1.3 },
+	contract = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.20, pitch = 1.7 },
+	collect = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.14, pitch = 0.9 },
+	rebirth = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.22, pitch = 0.65 },
+}
+
+local pool: { Sound } = {}
+local cursor = 1
+local lastPlayed: { [string]: number } = {}
+
+function Sfx.init()
+	if #pool > 0 then
+		return
+	end
+	for _ = 1, Sfx.POOL do
+		local sound = Instance.new("Sound")
+		sound.Name = "PFT_Sfx"
+		sound.Volume = 0.2
+		sound.SoundId = ""
+		sound.Parent = SoundService
+		table.insert(pool, sound)
+	end
+end
+
+function Sfx.setMuted(muted: boolean)
+	Sfx.muted = muted == true
+end
+
+function Sfx.isMuted(): boolean
+	return Sfx.muted
+end
+
+function Sfx.play(name: string)
+	if Sfx.muted then
+		return
+	end
+	local cue = CUES[name]
+	if not cue or #pool == 0 then
+		return
+	end
+	local now = os.clock()
+	if now - (lastPlayed[name] or 0) < 0.05 then
+		return
+	end
+	lastPlayed[name] = now
+
+	local sound = pool[cursor]
+	cursor = cursor % #pool + 1
+	if not sound then
+		return
+	end
+	sound.SoundId = cue.id
+	sound.Volume = cue.volume
+	sound.PlaybackSpeed = cue.pitch
+	sound.TimePosition = 0
+	sound:Play()
+end
+
+return Sfx
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="17">
           <Properties>
             <string name="Name">Signal</string>
             <string name="Source"><![CDATA[--[[
@@ -4319,7 +5088,7 @@ return Signal
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="18">
           <Properties>
             <string name="Name">Theme</string>
             <string name="Source"><![CDATA[--[[
@@ -4579,7 +5348,7 @@ return Theme
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="19">
           <Properties>
             <string name="Name">Tutorial</string>
             <string name="Source"><![CDATA[--[[
@@ -4996,7 +5765,7 @@ return Tutorial
           </Properties>
         </Item>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">Config</string>
           <string name="Source"><![CDATA[--[[
@@ -5494,6 +6263,7 @@ Config.RateLimits = {
 	ExpandPlot = { max = 2, window = 5 },
 	CollectAll = { max = 2, window = 5 },
 	SetTutorialDone = { max = 4, window = 5 },
+	SetSoundMuted = { max = 4, window = 5 },
 	GetServerTop = { max = 4, window = 5 },
 	GetState = { max = 12, window = 5 },
 }
@@ -5507,7 +6277,7 @@ return Config
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">MachineModel</string>
           <string name="Source"><![CDATA[--[[
@@ -5971,7 +6741,7 @@ local MOTION = {
 	upgrader2 = "pump",
 	upgrader5 = "spin",
 	upgrader10 = "spin",
-	furnace = "pump",
+	furnace = "door",
 	washer = "spin",
 	painter = "sweep",
 	booster = "spin",
@@ -5981,7 +6751,7 @@ local MOTION = {
 	recycler = "spin",
 	autoRepair = "sweep",
 	upgrader20 = "spin",
-	megaFurnace = "pump",
+	megaFurnace = "door",
 }
 
 function MachineModel.getDef(machineType: string)
@@ -6062,7 +6832,7 @@ return MachineModel
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">Progression</string>
           <string name="Source"><![CDATA[--[[
@@ -6207,7 +6977,7 @@ return Progression
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">Remotes</string>
           <string name="Source"><![CDATA[--[[
@@ -6240,6 +7010,7 @@ Remotes.Definitions = {
 	ExpandPlot = "Function",
 	CollectAll = "Function",
 	SetTutorialDone = "Function",
+	SetSoundMuted = "Function",
 	GetServerTop = "Function",
 	GetLeaderboard = "Function",
 	-- Server -> client
@@ -6297,7 +7068,7 @@ return Remotes
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Util</string>
           <string name="Source"><![CDATA[--[[
@@ -6446,15 +7217,15 @@ return Util
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="22">
+  <Item class="ServerScriptService" referent="25">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Folder" referent="23">
+    <Item class="Folder" referent="26">
       <Properties>
         <string name="Name">PixelFactoryTycoon</string>
       </Properties>
-      <Item class="Script" referent="24">
+      <Item class="Script" referent="27">
         <Properties>
           <string name="Name">Main</string>
           <token name="RunContext">0</token>
@@ -6595,6 +7366,11 @@ local function installHandlers()
 		return { ok = ok, message = message }
 	end)
 
+	handler("SetSoundMuted", function(player: Player, _profile: any, muted: any)
+		local ok, message = EconomyService.setSoundMuted(player, muted)
+		return { ok = ok, message = message }
+	end)
+
 	handler("GetServerTop", function(_player: Player, _profile: any)
 		return { ok = true, list = LeaderboardService.serverTop(5) }
 	end)
@@ -6708,11 +7484,11 @@ print(string.format("[PFT] Pixel Factory Tycoon %s ready. Plots: %d", Config.Ver
 ]]></string>
         </Properties>
       </Item>
-      <Item class="Folder" referent="25">
+      <Item class="Folder" referent="28">
         <Properties>
           <string name="Name">Services</string>
         </Properties>
-        <Item class="ModuleScript" referent="26">
+        <Item class="ModuleScript" referent="29">
           <Properties>
             <string name="Name">AchievementService</string>
             <string name="Source"><![CDATA[--[[
@@ -6774,7 +7550,7 @@ return AchievementService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="27">
+        <Item class="ModuleScript" referent="30">
           <Properties>
             <string name="Name">DataService</string>
             <string name="Source"><![CDATA[--[[
@@ -6842,6 +7618,7 @@ local function newProfile(userId: number, name: string)
 		daily = { lastDay = 0, streak = 0 },
 		quests = { day = 0, list = {} },
 		tutorialDone = false,
+		soundMuted = false,
 		contracts = { claimed = {} },
 		plotUpgrades = {},
 		achievements = {},
@@ -7076,6 +7853,7 @@ function DataService.load(player: Player): (any, any)
 	-- make sure the very old / missing parts of the schema are sound
 	profile.coins = math.max(0, tonumber(profile.coins) or 0)
 	profile.rebirths = math.clamp(tonumber(profile.rebirths) or 0, 0, Config.MaxRebirths)
+	profile.soundMuted = profile.soundMuted == true
 	if type(profile.builds) ~= "table" then
 		profile.builds = {}
 	end
@@ -7174,7 +7952,7 @@ return DataService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="28">
+        <Item class="ModuleScript" referent="31">
           <Properties>
             <string name="Name">EconomyService</string>
             <string name="Source"><![CDATA[--[[
@@ -7256,6 +8034,7 @@ function EconomyService.buildState(profile: any)
 		achievementCount = AchievementService.count(profile),
 		daily = daily,
 		tutorialDone = profile.tutorialDone == true,
+		soundMuted = profile.soundMuted == true,
 		contracts = Progression.contractsSnapshot(profile, machineCountFor(profile)),
 		plotUpgrades = profile.plotUpgrades or {},
 		passes = profile.passes or {},
@@ -7505,6 +8284,18 @@ function EconomyService.setTutorialDone(player: Player, done: any): (boolean, st
 	return true, done == true and "Tutorial saved." or "Tutorial will show again."
 end
 
+-- The mute flag lives on the profile, so it loads on the next join too.
+function EconomyService.setSoundMuted(player: Player, muted: any): (boolean, string)
+	local profile = DataService.get(player)
+	if not profile then
+		return false, "Profile not ready."
+	end
+	profile.soundMuted = muted == true
+	EconomyService.pushState(player, true)
+	task.spawn(DataService.save, player, false)
+	return true, profile.soundMuted and "Sound muted." or "Sound on."
+end
+
 function EconomyService.init()
 	EconomyService.startTicker()
 end
@@ -7513,7 +8304,7 @@ return EconomyService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="29">
+        <Item class="ModuleScript" referent="32">
           <Properties>
             <string name="Name">LeaderboardService</string>
             <string name="Source"><![CDATA[--[[
@@ -7724,7 +8515,7 @@ return LeaderboardService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="30">
+        <Item class="ModuleScript" referent="33">
           <Properties>
             <string name="Name">MonetizationService</string>
             <string name="Source"><![CDATA[--[[
@@ -7881,7 +8672,7 @@ return MonetizationService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="31">
+        <Item class="ModuleScript" referent="34">
           <Properties>
             <string name="Name">PartService</string>
             <string name="Source"><![CDATA[--[[
@@ -8622,7 +9413,7 @@ return PartService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="32">
+        <Item class="ModuleScript" referent="35">
           <Properties>
             <string name="Name">PlotService</string>
             <string name="Source"><![CDATA[--[[
@@ -9125,7 +9916,15 @@ function PlotService.buyMachine(player: Player, machineType: any, x: any, z: any
 
 	profile.stats.machinesBought = (profile.stats.machinesBought or 0) + 1
 	PartService.refreshPlot(plot)
-	PartService.fx(player, { kind = "build", x = cellX, z = cellZ })
+	local buildWorld = WorldService.cellToWorld(plot, cellX, cellZ)
+	PartService.fx(player, {
+		kind = "build",
+		x = cellX,
+		z = cellZ,
+		wx = buildWorld.X,
+		wy = plot.origin.Y + 0.9,
+		wz = buildWorld.Z,
+	})
 	PlotService.pushPlot(player)
 	EconomyService.pushState(player)
 	EconomyService.checkAchievements(player)
@@ -9162,7 +9961,15 @@ function PlotService.expandPlot(player: Player): (boolean, string)
 	plot.buildGrid = Progression.plotBuildGrid(tier, level + 1)
 	plot.upgradeLevel = level + 1
 	WorldService.widenPlot(plot, level + 1)
-	PartService.fx(player, { kind = "build", x = plot.buildGrid, z = 1 })
+	local widenWorld = WorldService.cellToWorld(plot, plot.buildGrid, 1)
+	PartService.fx(player, {
+		kind = "build",
+		x = plot.buildGrid,
+		z = 1,
+		wx = widenWorld.X,
+		wy = plot.origin.Y + 0.9,
+		wz = widenWorld.Z,
+	})
 	PlotService.pushPlot(player)
 	EconomyService.pushState(player, true)
 	requestSave(player)
@@ -9311,7 +10118,7 @@ return PlotService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="33">
+        <Item class="ModuleScript" referent="36">
           <Properties>
             <string name="Name">QuestService</string>
             <string name="Source"><![CDATA[--[[
@@ -9442,7 +10249,7 @@ return QuestService
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="34">
+        <Item class="ModuleScript" referent="37">
           <Properties>
             <string name="Name">WorldService</string>
             <string name="Source"><![CDATA[--[[
@@ -10214,21 +11021,21 @@ return WorldService
       </Item>
     </Item>
   </Item>
-  <Item class="ServerStorage" referent="35">
+  <Item class="ServerStorage" referent="38">
     <Properties>
       <string name="Name">ServerStorage</string>
     </Properties>
-    <Item class="Folder" referent="36">
+    <Item class="Folder" referent="39">
       <Properties>
         <string name="Name">PixelFactoryTycoon</string>
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="37">
+  <Item class="StarterGui" referent="40">
     <Properties>
       <string name="Name">StarterGui</string>
     </Properties>
-    <Item class="ScreenGui" referent="38">
+    <Item class="ScreenGui" referent="41">
       <Properties>
         <string name="Name">PixelFactoryHUD</string>
         <bool name="ClipToDeviceSafeArea">true</bool>
@@ -10239,7 +11046,7 @@ return WorldService
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="39">
+    <Item class="ScreenGui" referent="42">
       <Properties>
         <string name="Name">PixelFactoryTutorial</string>
         <bool name="ClipToDeviceSafeArea">true</bool>
@@ -10251,19 +11058,19 @@ return WorldService
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="40">
+  <Item class="StarterPlayer" referent="43">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="41">
+    <Item class="StarterPlayerScripts" referent="44">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="Folder" referent="42">
+      <Item class="Folder" referent="45">
         <Properties>
           <string name="Name">PixelFactoryTycoon</string>
         </Properties>
-        <Item class="LocalScript" referent="43">
+        <Item class="LocalScript" referent="46">
           <Properties>
             <string name="Name">ClientMain</string>
             <string name="Source"><![CDATA[--[[
@@ -10285,7 +11092,7 @@ App.init()
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="44">
+  <Item class="Workspace" referent="47">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="FilteringEnabled">true</bool>

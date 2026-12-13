@@ -20,6 +20,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
 local Theme = require(script.Parent.Theme)
+local Effects = require(script.Parent.Effects)
 
 local PartView = {}
 
@@ -28,9 +29,10 @@ PartView.onCoinFly = nil
 PartView.onBuild = nil
 
 local STRIDE = 6
-local MAX_PARTS = 420
+-- Pool caps come from Effects, so one module owns the extra part budget.
+local MAX_PARTS = Effects.PART_POOL
 local MAX_POPUPS = 14
-local MAX_CUBES = 48
+local MAX_CUBES = Effects.SPARK_POOL
 
 local folder: Folder? = nil
 local active: { [number]: any } = {}   -- id -> { part, target, colorIndex, plot, angle }
@@ -261,8 +263,14 @@ local function onFx(event: any)
 			end
 		end
 	end
-	if event.kind == "build" and PartView.onBuild then
-		PartView.onBuild(event)
+	if event.kind == "build" then
+		-- The server sends the world point, so the puff lands on the new machine.
+		if type(event.wx) == "number" and type(event.wz) == "number" then
+			Effects.dust(Vector3.new(event.wx, event.wy or 13, event.wz))
+		end
+		if PartView.onBuild then
+			PartView.onBuild(event)
+		end
 	end
 end
 
@@ -281,7 +289,8 @@ function PartView.init(remotes: any)
 	remotes.PartsSync.OnClientEvent:Connect(onSnapshot)
 	remotes.FxEvent.OnClientEvent:Connect(onFx)
 
-	RunService.RenderStepped:Connect(function(delta)
+	-- Rides the one shared Effects tick; nothing is created in here.
+	Effects.step(function(delta)
 		local alpha = 1 - math.exp(-delta * 18)
 		for _, entry in pairs(active) do
 			local current = entry.part.Position

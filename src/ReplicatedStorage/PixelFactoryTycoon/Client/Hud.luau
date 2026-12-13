@@ -29,6 +29,9 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
 local Util = require(ReplicatedStorage.PixelFactoryTycoon.Util)
 local Theme = require(script.Parent.Theme)
+local Effects = require(script.Parent.Effects)
+local Sfx = require(script.Parent.Sfx)
+local PixelIcon = require(script.Parent.PixelIcon)
 
 local P = Config.Palette
 
@@ -63,6 +66,12 @@ local lastRebirths = nil
 local panelRebuildAt = 0
 local panelSelectedRefresh = nil
 local panelConnection = nil
+
+-- Celebrations and sound state.
+local banner, bannerTitle, bannerSub = nil, nil, nil
+local bannerToken = 0
+local contractReady = {}
+local contractSeen = false
 
 local PANEL_TITLES = {
 	shop = "MACHINE SHOP",
@@ -567,18 +576,12 @@ local function buildShop(parent: Instance)
 			size = UDim2.fromOffset(52, 52),
 			position = UDim2.fromOffset(10, 24),
 			parent = card,
-			color = accent,
-			shadow = false,
-			stroke = P.Ink,
-		})
-		Theme.label({
-			text = def.icon or "?",
-			size = UDim2.fromScale(1, 1),
 			color = P.Ink,
-			textSize = 22,
-			align = Enum.TextXAlignment.Center,
-			parent = iconBox,
+			shadow = false,
+			stroke = accent,
 		})
+		-- Each machine has its own 6x6 mosaic icon, readable at 40 px.
+		PixelIcon.draw(iconBox, machineType, 40, accent)
 
 		Theme.label({
 			text = string.upper(def.name),
@@ -671,6 +674,7 @@ local function buildUpgrades(parent: Instance)
 		widenButton.Activated:Connect(function()
 			local ok, result = app.request("ExpandPlot")
 			if ok then
+				Sfx.play("buy")
 				Hud.toast("PLOT", (result and result.message) or "Plot widened.", "gold")
 				Hud.openPanel("upgrades")
 			end
@@ -775,6 +779,7 @@ local function buildUpgrades(parent: Instance)
 			end
 			local ok = app.request("UpgradeMachine", selected.id)
 			if ok then
+				Sfx.play("upgrade")
 				Hud.openPanel("upgrades")
 			end
 		end)
@@ -1079,6 +1084,7 @@ local function buildRebirth(parent: Instance)
 		action.Activated:Connect(function()
 			local ok = app.request("ClaimPlot", info.index)
 			if ok then
+				Sfx.play("buy")
 				Hud.closePanel()
 				Hud.openPanel("rebirth")
 			end
@@ -1139,6 +1145,7 @@ local function buildQuests(parent: Instance)
 	collectButton.Activated:Connect(function()
 		local ok, result = app.request("CollectAll")
 		if ok then
+			Sfx.play("collect")
 			Hud.toast("COLLECT", (result and result.message) or "Parts collected.", "gold")
 		end
 	end)
@@ -1223,6 +1230,7 @@ local function buildQuests(parent: Instance)
 	claimButton.Activated:Connect(function()
 		local ok = app.request("ClaimDaily")
 		if ok then
+			Sfx.play("claim")
 			Hud.openPanel("quests")
 		end
 	end)
@@ -1278,6 +1286,7 @@ local function buildQuests(parent: Instance)
 		claim.Activated:Connect(function()
 			local ok = app.request("ClaimQuest", quest.index)
 			if ok then
+				Sfx.play("claim")
 				Hud.openPanel("quests")
 			end
 		end)
@@ -1339,6 +1348,7 @@ local function buildQuests(parent: Instance)
 		contractClaim.Activated:Connect(function()
 			local ok = app.request("ClaimContract", contract.id)
 			if ok then
+				Sfx.play("claim")
 				Hud.openPanel("quests")
 			end
 		end)
@@ -1486,7 +1496,66 @@ local function buildSettings(parent: Instance)
 		end)
 	end)
 
-	sectionTitle(parent, "PASSES", 2)
+	-- Sound on/off. The flag is saved on the profile, so it survives a rejoin.
+	local soundCard = Theme.panel({
+		name = "Sound",
+		size = UDim2.new(1, 0, 0, 76),
+		parent = parent,
+		color = P.InkSoft,
+		stroke = P.Teal,
+		layoutOrder = 2,
+	})
+	Theme.label({
+		text = "SOUND",
+		size = UDim2.new(1, -150, 0, 24),
+		position = UDim2.fromOffset(10, 10),
+		color = P.Teal,
+		textSize = 18,
+		parent = soundCard,
+	})
+	Theme.label({
+		text = "Quiet cues for buying, selling and rewards.",
+		size = UDim2.new(1, -150, 0, 28),
+		position = UDim2.fromOffset(10, 34),
+		color = P.Grey,
+		textSize = 12,
+		textScaled = false,
+		wrap = true,
+		parent = soundCard,
+	})
+	local soundButton = Theme.button({
+		name = "SoundToggle",
+		text = "SOUND ON",
+		size = UDim2.fromOffset(124, 56),
+		position = UDim2.new(1, -132, 0, 10),
+		color = P.Teal,
+		textColor = P.Ink,
+		textSize = 15,
+		parent = soundCard,
+	})
+	local function mutedNow(): boolean
+		return app.state.soundMuted == true
+	end
+	local function refreshSound()
+		if mutedNow() then
+			setButton(soundButton, "MUTED", P.PanelLight, P.Grey)
+		else
+			setButton(soundButton, "SOUND ON", P.Teal, P.Ink)
+		end
+	end
+	soundButton.Activated:Connect(function()
+		local nextMuted = not mutedNow()
+		Sfx.setMuted(nextMuted)
+		app.state.soundMuted = nextMuted
+		refreshSound()
+		if not nextMuted then
+			Sfx.play("click")
+		end
+		app.request("SetSoundMuted", nextMuted)
+	end)
+	refreshSound()
+
+	sectionTitle(parent, "PASSES", 3)
 	local passInfo = {
 		{ key = "DoubleCoins", name = "2X COINS", text = "Every sale gives double coins.", color = P.Gold },
 		{ key = "AutoCollect", name = "AUTO-COLLECT", text = "Stray parts sell themselves every few seconds.", color = P.Teal },
@@ -1495,7 +1564,7 @@ local function buildSettings(parent: Instance)
 	local passRows = {}
 	for index, info in ipairs(passInfo) do
 		local passId = Config.Monetization.GamePasses[info.key] or 0
-		local card = row(parent, 76, 2 + index, P.SteelDark)
+		local card = row(parent, 76, 4 + index, P.SteelDark)
 		Theme.label({
 			text = info.name,
 			size = UDim2.new(1, -150, 0, 24),
@@ -1536,7 +1605,7 @@ local function buildSettings(parent: Instance)
 	end
 
 	local productId = Config.Monetization.Products.CoinPack or 0
-	local productCard = row(parent, 76, 7, P.SteelDark)
+	local productCard = row(parent, 76, 8, P.SteelDark)
 	Theme.label({
 		text = "COIN PACK",
 		size = UDim2.new(1, -150, 0, 24),
@@ -1573,7 +1642,7 @@ local function buildSettings(parent: Instance)
 		promptProduct(productId)
 	end)
 
-	sectionTitle(parent, "YOUR STATS", 8)
+	sectionTitle(parent, "YOUR STATS", 9)
 	local statValues = {}
 	local stats = {
 		{ "Parts sold", "partsSold", false },
@@ -1585,7 +1654,7 @@ local function buildSettings(parent: Instance)
 		{ "Achievements", "achievements", "achievements" },
 	}
 	for index, entry in ipairs(stats) do
-		local card, valueLabel = statLabel(parent, entry[1], 8 + index)
+		local card, valueLabel = statLabel(parent, entry[1], 9 + index)
 		table.insert(statValues, { entry = entry, label = valueLabel })
 	end
 
@@ -1601,6 +1670,7 @@ local function buildSettings(parent: Instance)
 	})
 
 	return function()
+		refreshSound()
 		for _, entry in ipairs(passRows) do
 			local owned = app.state.passes and app.state.passes[entry.key]
 			if owned then
@@ -2363,6 +2433,43 @@ local function buildModal()
 	flash.Parent = root
 end
 
+local function buildCelebrate()
+	banner = Theme.panel({
+		name = "Celebrate",
+		size = UDim2.new(1, -40, 0, 62),
+		position = UDim2.new(0.5, 0, 0, 92),
+		anchorPoint = Vector2.new(0.5, 0),
+		parent = root,
+		color = P.Gold,
+		stroke = P.Ink,
+		zIndex = 52,
+	})
+	banner.Visible = false
+	bannerTitle = Theme.label({
+		name = "Title",
+		text = "",
+		size = UDim2.new(1, -20, 0, 32),
+		position = UDim2.fromOffset(10, 5),
+		color = P.Ink,
+		textSize = 24,
+		align = Enum.TextXAlignment.Center,
+		parent = banner,
+		zIndex = 53,
+	})
+	bannerSub = Theme.label({
+		name = "Sub",
+		text = "",
+		size = UDim2.new(1, -20, 0, 20),
+		position = UDim2.fromOffset(10, 35),
+		color = P.Ink,
+		textSize = 13,
+		textScaled = false,
+		align = Enum.TextXAlignment.Center,
+		parent = banner,
+		zIndex = 53,
+	})
+end
+
 -- ---------------------------------------------------------------------------
 -- Public
 -- ---------------------------------------------------------------------------
@@ -2389,8 +2496,35 @@ function Hud.refresh()
 
 	if lastRebirths and (state.rebirths or 0) > lastRebirths then
 		Hud.flash(P.Orange)
+		Hud.celebrate(
+			"REBIRTH " .. tostring(state.rebirths),
+			"Permanent bonus x" .. string.format("%.2f", state.multiplier or 1),
+			P.Orange
+		)
+		Sfx.play("rebirth")
 	end
 	lastRebirths = state.rebirths or 0
+
+	-- A contract that just became ready gets one clear tick and a small banner.
+	local contracts = state.contracts
+	if type(contracts) == "table" then
+		for _, contract in ipairs(contracts) do
+			local id = contract.id
+			if id then
+				local ready = contract.canClaim == true and contract.claimed ~= true
+				if ready and not contractReady[id] then
+					contractReady[id] = true
+					if contractSeen then
+						Sfx.play("contract")
+						Hud.celebrate("CONTRACT READY", contract.text or "Claim it in QUESTS", P.Gold)
+					end
+				elseif not ready and contract.claimed ~= true then
+					contractReady[id] = nil
+				end
+			end
+		end
+		contractSeen = true
+	end
 
 	if panelRefresh and panel.Visible and os.clock() > panelRebuildAt then
 		panelRebuildAt = os.clock() + 0.15
@@ -2418,14 +2552,33 @@ local function coinScreenCenter(): Vector2
 	return coinValue.AbsolutePosition + coinValue.AbsoluteSize / 2
 end
 
--- A small gold square flies from the machine to the coin counter once per sale.
--- Pooled nothing, capped at 1 new fly every 0.12 s and a 0.38 s life.
+-- Gold flash on the coin counter when a flying coin lands.
+local lastSaleClick = 0
+local function coinFlash()
+	if not coinCard then
+		return
+	end
+	-- A very soft click, at most four per second, so selling never gets noisy.
+	local now = os.clock()
+	if now - lastSaleClick > 0.25 then
+		lastSaleClick = now
+		Sfx.play("click")
+	end
+	coinCard.BackgroundColor3 = P.Gold
+	TweenService:Create(coinCard, TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		BackgroundColor3 = P.Ink,
+	}):Play()
+	Theme.pop(coinCard)
+end
+
+-- A small gold square flies from the machine to the coin counter.
+-- The frames are pooled in Effects; this only throttles and converts the point.
 local function flyCoin(worldPosition: Vector3)
-	if not flyLayer or not Workspace.CurrentCamera then
+	if not Workspace.CurrentCamera then
 		return
 	end
 	local now = os.clock()
-	if now - lastFlyAt < 0.12 then
+	if now - lastFlyAt < 0.1 then
 		return
 	end
 	lastFlyAt = now
@@ -2434,44 +2587,43 @@ local function flyCoin(worldPosition: Vector3)
 	if not onScreen then
 		return
 	end
-
-	local dot = Instance.new("Frame")
-	dot.Name = "CoinFly"
-	dot.AnchorPoint = Vector2.new(0.5, 0.5)
-	dot.Size = UDim2.fromOffset(16, 16)
-	dot.Position = UDim2.fromOffset(point.X, point.Y)
-	dot.BackgroundColor3 = P.Gold
-	dot.BorderSizePixel = 0
-	dot.ZIndex = 40
-	dot.Parent = flyLayer
-	Theme.stroke(dot, P.Ink, 2)
-
-	local target = coinScreenCenter()
-	dot.Position = UDim2.fromOffset(point.X, point.Y)
-	TweenService:Create(dot, TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-		Position = UDim2.fromOffset(target.X, target.Y),
-		Size = UDim2.fromOffset(8, 8),
-		BackgroundTransparency = 0.15,
-	}):Play()
-	task.delay(0.4, function()
-		if dot.Parent then
-			dot:Destroy()
-		end
-		if coinCard then
-			Theme.pop(coinCard)
-		end
-	end)
+	Effects.coinFly(Vector2.new(point.X, point.Y), coinScreenCenter())
 end
 
 function Hud.flyCoin(worldPosition: Vector3)
 	flyCoin(worldPosition)
 end
 
--- Buy feedback: a short pop on the coin card, well under 0.3 s each way.
+-- Buy feedback: a short pop on the coin card and a soft switch click.
+-- The dust puff is spawned by PartView from the server's world point.
 function Hud.popBuy()
 	if coinCard then
 		Theme.pop(coinCard)
 	end
+	Sfx.play("buy")
+end
+
+-- Short celebration banner, well under one second on screen.
+function Hud.celebrate(title: string, sub: string, color: Color3?)
+	if not banner then
+		return
+	end
+	bannerToken += 1
+	local token = bannerToken
+	bannerTitle.Text = title
+	bannerSub.Text = sub or ""
+	banner.BackgroundColor3 = color or P.Gold
+	banner.Visible = true
+	banner.Size = UDim2.new(0.86, 0, 0, 62)
+	TweenService:Create(banner, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size = UDim2.new(1, -40, 0, 62),
+	}):Play()
+	task.delay(0.82, function()
+		if token ~= bannerToken then
+			return
+		end
+		banner.Visible = false
+	end)
 end
 
 -- Screen point of a bottom bar tab, used by the tutorial arrow.
@@ -2537,14 +2689,19 @@ function Hud.init(appRef: any)
 	flyLayer.ZIndex = 30
 	flyLayer.Parent = root
 
+	-- Pooled coin flights and dust live in Effects and ride one shared tick.
+	Effects.init(flyLayer)
+	Effects.onCoinArrive = coinFlash
+
 	safePart("toasts", buildToasts)
 	safePart("top bar", buildTopBar)
 	safePart("bottom bar", buildBottomBar)
 	safePart("panel shell", buildPanelShell)
 	safePart("build bar", buildBuildBar)
 	safePart("modal", buildModal)
+	safePart("celebrate", buildCelebrate)
 
-	RunService.RenderStepped:Connect(function(delta)
+	Effects.step(function(delta)
 		local target = (app.state and app.state.coins) or 0
 		coinShown += (target - coinShown) * math.min(1, delta * 9)
 		if math.abs(target - coinShown) < 0.5 then

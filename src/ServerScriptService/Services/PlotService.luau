@@ -498,7 +498,15 @@ function PlotService.buyMachine(player: Player, machineType: any, x: any, z: any
 
 	profile.stats.machinesBought = (profile.stats.machinesBought or 0) + 1
 	PartService.refreshPlot(plot)
-	PartService.fx(player, { kind = "build", x = cellX, z = cellZ })
+	local buildWorld = WorldService.cellToWorld(plot, cellX, cellZ)
+	PartService.fx(player, {
+		kind = "build",
+		x = cellX,
+		z = cellZ,
+		wx = buildWorld.X,
+		wy = plot.origin.Y + 0.9,
+		wz = buildWorld.Z,
+	})
 	PlotService.pushPlot(player)
 	EconomyService.pushState(player)
 	EconomyService.checkAchievements(player)
@@ -535,7 +543,15 @@ function PlotService.expandPlot(player: Player): (boolean, string)
 	plot.buildGrid = Progression.plotBuildGrid(tier, level + 1)
 	plot.upgradeLevel = level + 1
 	WorldService.widenPlot(plot, level + 1)
-	PartService.fx(player, { kind = "build", x = plot.buildGrid, z = 1 })
+	local widenWorld = WorldService.cellToWorld(plot, plot.buildGrid, 1)
+	PartService.fx(player, {
+		kind = "build",
+		x = plot.buildGrid,
+		z = 1,
+		wx = widenWorld.X,
+		wy = plot.origin.Y + 0.9,
+		wz = widenWorld.Z,
+	})
 	PlotService.pushPlot(player)
 	EconomyService.pushState(player, true)
 	requestSave(player)

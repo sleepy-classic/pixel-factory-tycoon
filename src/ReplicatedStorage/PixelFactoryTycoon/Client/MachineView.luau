@@ -13,7 +13,9 @@
 ]]
 
 local CollectionService = game:GetService("CollectionService")
-local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Effects = require(script.Parent.Effects)
 
 local MachineView = {}
 
@@ -22,8 +24,6 @@ local OFF_COLOR = Color3.fromRGB(34, 36, 44)
 
 local entries = {}          -- array of entry tables
 local byModel = {}          -- [Model] = entry
-
-local clock = 0
 
 local function applyGlow(entry: any)
 	local glow = entry.glow
@@ -100,11 +100,15 @@ local function animate(entry: any)
 	if not (moving and moving.Parent) then
 		return
 	end
+	local glow = entry.glow
 	if not entry.running then
 		moving.CFrame = entry.base
+		if glow then
+			glow.Transparency = 0
+		end
 		return
 	end
-	local t = clock + entry.phase
+	local t = Effects.time() + entry.phase
 	local motion = entry.motion
 	if motion == "spin" then
 		moving.CFrame = entry.base * CFrame.Angles(0, t * 3.2, 0)
@@ -112,8 +116,15 @@ local function animate(entry: any)
 		moving.CFrame = entry.base * CFrame.new(0, -math.abs(math.sin(t * 4.5)) * 0.34, 0)
 	elseif motion == "sweep" then
 		moving.CFrame = entry.base * CFrame.Angles(0, math.sin(t * 2.6) * 0.55, 0)
-	else -- slide
+	elseif motion == "door" then
+		-- furnace door: swings open and shut on its hinge
+		moving.CFrame = entry.base * CFrame.Angles(-math.abs(math.sin(t * 2.2)) * 1.0, 0, 0)
+	else -- slide: a belt that scrolls along its length
 		moving.CFrame = entry.base * CFrame.new(0, 0, math.sin(t * 5) * 0.55)
+	end
+	if glow then
+		-- one shared pulse: the neon part breathes while the machine works
+		glow.Transparency = 0.04 + 0.16 * (0.5 + 0.5 * math.sin(t * 4.2))
 	end
 end
 
@@ -125,8 +136,8 @@ function MachineView.init()
 	CollectionService:GetInstanceAddedSignal(TAG):Connect(watch)
 	CollectionService:GetInstanceRemovedSignal(TAG):Connect(unwatch)
 
-	RunService.RenderStepped:Connect(function(delta)
-		clock += math.min(delta, 0.1)
+	-- The one shared tick from Effects drives every machine. No per-machine loop.
+	Effects.step(function(_delta)
 		for _, entry in ipairs(entries) do
 			animate(entry)
 		end

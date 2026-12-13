@@ -459,7 +459,7 @@ local MOTION = {
 	upgrader2 = "pump",
 	upgrader5 = "spin",
 	upgrader10 = "spin",
-	furnace = "pump",
+	furnace = "door",
 	washer = "spin",
 	painter = "sweep",
 	booster = "spin",
@@ -469,7 +469,7 @@ local MOTION = {
 	recycler = "spin",
 	autoRepair = "sweep",
 	upgrader20 = "spin",
-	megaFurnace = "pump",
+	megaFurnace = "door",
 }
 
 function MachineModel.getDef(machineType: string)

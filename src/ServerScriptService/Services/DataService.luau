@@ -63,6 +63,7 @@ local function newProfile(userId: number, name: string)
 		daily = { lastDay = 0, streak = 0 },
 		quests = { day = 0, list = {} },
 		tutorialDone = false,
+		soundMuted = false,
 		contracts = { claimed = {} },
 		plotUpgrades = {},
 		achievements = {},
@@ -297,6 +298,7 @@ function DataService.load(player: Player): (any, any)
 	-- make sure the very old / missing parts of the schema are sound
 	profile.coins = math.max(0, tonumber(profile.coins) or 0)
 	profile.rebirths = math.clamp(tonumber(profile.rebirths) or 0, 0, Config.MaxRebirths)
+	profile.soundMuted = profile.soundMuted == true
 	if type(profile.builds) ~= "table" then
 		profile.builds = {}
 	end

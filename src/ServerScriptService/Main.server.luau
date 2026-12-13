@@ -135,6 +135,11 @@ local function installHandlers()
 		return { ok = ok, message = message }
 	end)
 
+	handler("SetSoundMuted", function(player: Player, _profile: any, muted: any)
+		local ok, message = EconomyService.setSoundMuted(player, muted)
+		return { ok = ok, message = message }
+	end)
+
 	handler("GetServerTop", function(_player: Player, _profile: any)
 		return { ok = true, list = LeaderboardService.serverTop(5) }
 	end)

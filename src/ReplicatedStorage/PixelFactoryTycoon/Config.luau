@@ -493,6 +493,7 @@ Config.RateLimits = {
 	ExpandPlot = { max = 2, window = 5 },
 	CollectAll = { max = 2, window = 5 },
 	SetTutorialDone = { max = 4, window = 5 },
+	SetSoundMuted = { max = 4, window = 5 },
 	GetServerTop = { max = 4, window = 5 },
 	GetState = { max = 12, window = 5 },
 }
