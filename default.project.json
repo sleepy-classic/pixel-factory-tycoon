@@ -49,23 +49,25 @@
         "Technology": "Future",
         "GlobalShadows": true,
         "ShadowSoftness": 0.35,
-        "Brightness": 2,
-        "ClockTime": 14,
-        "ExposureCompensation": 0.15,
-        "Ambient": [0.352941, 0.360784, 0.407843],
-        "OutdoorAmbient": [0.501961, 0.541176, 0.596078],
-        "EnvironmentDiffuseScale": 0.35,
-        "EnvironmentSpecularScale": 0.5
+        "Brightness": 2.2,
+        "ClockTime": 16.8,
+        "ExposureCompensation": 0.2,
+        "Ambient": [0.156863, 0.168627, 0.215686],
+        "OutdoorAmbient": [0.419608, 0.478431, 0.6],
+        "EnvironmentDiffuseScale": 0.5,
+        "EnvironmentSpecularScale": 0.6,
+        "ColorShift_Top": [1, 0.843137, 0.662745],
+        "ColorShift_Bottom": [0.521569, 0.619608, 0.839216]
       },
       "Atmosphere": {
         "$className": "Atmosphere",
         "$properties": {
           "Density": 0.3,
-          "Haze": 1.2,
-          "Glare": 0.12,
-          "Offset": 0.2,
-          "Color": [0.780392, 0.823529, 0.878431],
-          "Decay": [0.415686, 0.439216, 0.490196]
+          "Haze": 1.6,
+          "Glare": 0.4,
+          "Offset": 0.25,
+          "Color": [0.839216, 0.803922, 0.760784],
+          "Decay": [0.439216, 0.415686, 0.462745]
         }
       },
       "Sky": {
@@ -82,20 +84,28 @@
           "MoonAngularSize": 11
         }
       },
+      "SunRays": {
+        "$className": "SunRaysEffect",
+        "$properties": {
+          "Intensity": 0.12,
+          "Spread": 0.4,
+          "Enabled": true
+        }
+      },
       "Bloom": {
         "$className": "BloomEffect",
         "$properties": {
           "Intensity": 0.5,
-          "Size": 20,
-          "Threshold": 1.1,
+          "Size": 24,
+          "Threshold": 0.9,
           "Enabled": true
         }
       },
       "ColorCorrection": {
         "$className": "ColorCorrectionEffect",
         "$properties": {
-          "Saturation": 0.08,
-          "Contrast": 0.05,
+          "Saturation": 1.1,
+          "Contrast": 1.06,
           "Brightness": 0.01,
           "TintColor": [1, 0.980392, 0.941176],
           "Enabled": true

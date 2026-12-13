@@ -23,6 +23,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
+local FactoryLook = require(ReplicatedStorage.PixelFactoryTycoon.FactoryLook)
 
 local WorldService = {}
 
@@ -401,8 +402,8 @@ function WorldService.createPlot(slot: number, tier: number, position: Vector3, 
 		"Foundation",
 		Vector3.new(size + 6, WorldService.plotLift, size + 6),
 		CFrame.new(origin.X, origin.Y - WorldService.plotLift / 2, origin.Z),
-		Color3.fromRGB(112, 112, 116),
-		MAT.Concrete
+		Color3.fromRGB(104, 100, 94),
+		MAT.Cobble
 	)
 	foundation.CanCollide = true
 
@@ -574,6 +575,9 @@ function WorldService.createPlot(slot: number, tier: number, position: Vector3, 
 		isOverflow = isOverflow,
 	}
 
+	-- textured floor, brick edges, entrance gate and clutter
+	FactoryLook.dressPlot(plot)
+
 	WorldService.plots[slot] = plot
 	return plot
 end
@@ -619,6 +623,7 @@ function WorldService.widenPlot(plot: any, level: number)
 			local rail = part(plot.model, "DeckRail", Vector3.new(0.22, 0.22, size), CFrame.new(x + cell / 2, origin.Y + 2.2, origin.Z), Palette.Steel, MAT.Metal)
 			rail.CanCollide = false
 			rail:SetAttribute("PadExtension", lvl)
+			FactoryLook.dressExtension(plot, x, lvl)
 		end
 	end
 end
@@ -751,6 +756,13 @@ function WorldService.init()
 		local plot = WorldService.createPlot(i, i, Vector3.new(x, 0, z), false)
 		WorldService.updatePlotSign(plot)
 	end
+
+	local plotCount = 0
+	for _ in pairs(WorldService.plots) do
+		plotCount += 1
+	end
+	FactoryLook.setPlotCount(plotCount)
+	FactoryLook.report(WorldService.plots)
 
 	local ok, message = WorldService.checkPlots()
 	if ok then

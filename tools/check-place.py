@@ -97,10 +97,10 @@ def main() -> int:
     lighting = service_item("Lighting")
     workspace = service_item("Workspace")
     wants = {
-        "Brightness": 2.0,
-        "ClockTime": 14.0,
+        "Brightness": 2.2,
+        "ClockTime": 16.8,
         "ShadowSoftness": 0.35,
-        "ExposureCompensation": 0.15,
+        "ExposureCompensation": 0.2,
     }
     bad = []
     for name, expected in wants.items():
@@ -117,9 +117,28 @@ def main() -> int:
     effect_classes = {
         child.get("class") for child in (lighting.findall("Item") if lighting is not None else [])
     }
-    for class_name in ("Atmosphere", "Sky", "BloomEffect", "ColorCorrectionEffect"):
+    for class_name in ("Atmosphere", "Sky", "BloomEffect", "ColorCorrectionEffect", "SunRaysEffect"):
         if class_name not in effect_classes:
             bad.append(f"missing Lighting.{class_name}")
+
+    # The cinematic rig from the style brief: warm key light, cool fill, haze,
+    # bloom only on lamps, gentle grade.
+    effect_wants = {
+        "Atmosphere": {"Density": 0.3, "Haze": 1.6, "Glare": 0.4},
+        "BloomEffect": {"Threshold": 0.9, "Intensity": 0.5},
+        "ColorCorrectionEffect": {"Saturation": 1.1, "Contrast": 1.06},
+    }
+    for class_name, props in effect_wants.items():
+        item = None
+        if lighting is not None:
+            for child in lighting.findall("Item"):
+                if child.get("class") == class_name:
+                    item = child
+                    break
+        for name, expected in props.items():
+            value = number(item, name)
+            if value is None or abs(value - expected) > 0.001:
+                bad.append(f"{class_name}.{name}={value} (want {expected})")
 
     if prop(workspace, "bool", "StreamingEnabled") != "true":
         bad.append("Workspace.StreamingEnabled is not true")
@@ -130,7 +149,7 @@ def main() -> int:
             print("  -", entry)
         ok = False
     else:
-        print("lighting: OK (Future, shadows 0.35, Atmosphere, Sky, Bloom, ColorCorrection)")
+        print("lighting: OK (Future, warm key 16.8, haze 1.6, bloom 0.9, grade 1.1/1.06, SunRays)")
         print("streaming: OK (StreamingEnabled = true)")
 
     missing = [s for s in EXPECTED_SERVICES if s not in services]
@@ -246,7 +265,7 @@ def main() -> int:
     missing_guis = [name for name in wanted_guis if name not in gui_names]
     module_names = {name.rsplit("/", 1)[-1] for cls, name, text in scripts}
     missing_modules = [
-        name for name in ("Hud", "Tutorial", "LayoutCheck", "Effects", "Sfx", "PixelIcon") if name not in module_names
+        name for name in ("Hud", "Tutorial", "LayoutCheck", "Effects", "Sfx", "PixelIcon", "FactoryLook") if name not in module_names
     ]
     if missing_guis or missing_modules:
         print("FAIL: StarterGui / client modules:")
@@ -256,7 +275,7 @@ def main() -> int:
             print(f"  - module {name} is not in the place")
         ok = False
     else:
-        print("starter gui: OK (" + ", ".join(gui_names) + ") + Hud, Tutorial, LayoutCheck, Effects, Sfx, PixelIcon modules")
+        print("starter gui: OK (" + ", ".join(gui_names) + ") + Hud, Tutorial, LayoutCheck, Effects, Sfx, PixelIcon, FactoryLook modules")
 
     has_layout_printer = any("[PFT Layout] PASS" in text for cls, name, text in scripts)
     if not has_layout_printer:
@@ -271,6 +290,18 @@ def main() -> int:
         ok = False
     else:
         print("effects self-check: OK ([PFT Effects] boot line present)")
+
+    has_look_printer = any("[PFT Look]" in text for cls, name, text in scripts)
+    has_brick = any("Enum.Material.Brick" in text for cls, name, text in scripts)
+    if not has_look_printer or not has_brick:
+        print("FAIL: the look pass is missing from the place:")
+        if not has_look_printer:
+            print("  - [PFT Look] boot printer")
+        if not has_brick:
+            print("  - textured Brick material")
+        ok = False
+    else:
+        print("look self-check: OK ([PFT Look] boot line present, textured materials in the place)")
 
     print("RESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1

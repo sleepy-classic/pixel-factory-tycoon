@@ -25,6 +25,7 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.PixelFactoryTycoon.Config)
+local FactoryLook = require(ReplicatedStorage.PixelFactoryTycoon.FactoryLook)
 local Palette = Config.Palette
 
 local MachineModel = {}
@@ -499,6 +500,8 @@ function MachineModel.build(machineType: string, cframe: CFrame, level: number?)
 	model.Name = def.name
 
 	builder(model)
+	-- frame, riveted panel, pipe, vent, lamp and name plate (look pass)
+	FactoryLook.dressMachine(model, machineType, def, Palette[def.color] or Palette.Gold)
 
 	local base = model:FindFirstChild("Base")
 	model.PrimaryPart = base :: BasePart

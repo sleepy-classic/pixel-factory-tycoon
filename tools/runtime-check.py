@@ -239,7 +239,7 @@ game = {
 		if name == "ReplicatedStorage" then
 			local rs = Instance.new("Folder")
 			rs.Name = "ReplicatedStorage"
-			rs.PixelFactoryTycoon = { Config = __PFT_CONFIG, MachineModel = __PFT_MACHINE, Progression = __PFT_PROGRESSION }
+			rs.PixelFactoryTycoon = { Config = __PFT_CONFIG, MachineModel = __PFT_MACHINE, Progression = __PFT_PROGRESSION, FactoryLook = __PFT_LOOK }
 			return rs
 		end
 		return service(name)
@@ -308,12 +308,18 @@ def main() -> int:
     world = read("src/ServerScriptService/Services/WorldService.luau")
     layout = read("src/ReplicatedStorage/PixelFactoryTycoon/Client/LayoutCheck.luau")
     progression = read("src/ReplicatedStorage/PixelFactoryTycoon/Progression.luau")
+    look = read("src/ReplicatedStorage/PixelFactoryTycoon/FactoryLook.luau")
 
     body = """
 local Config = (function()
 @CONFIG@
 end)()
 __PFT_CONFIG = Config
+
+local FactoryLook = (function()
+@LOOK@
+end)()
+__PFT_LOOK = FactoryLook
 
 local MachineModel = (function()
 @MACHINES@
@@ -344,6 +350,7 @@ if #Config.MachineOrder ~= 20 then
 	print("FAIL: expected 20 machines, found " .. tostring(#Config.MachineOrder))
 	failed = true
 end
+local machinePartsTotal = 0
 for _, machineType in ipairs(Config.MachineOrder) do
 	local model = MachineModel.build(machineType, CFrame.new(0, 0, 0), 1)
 	if not model then
@@ -357,6 +364,7 @@ for _, machineType in ipairs(Config.MachineOrder) do
 				lowest = math.min(lowest, descendant.Position.Y - descendant.Size.Y / 2)
 			end
 		end
+		machinePartsTotal += parts
 		print(string.format("machine %-15s parts=%2d base_y=%.2f", machineType, parts, lowest))
 		if parts >= 40 then
 			print(string.format("FAIL: %s has %d parts (limit 40)", machineType, parts))
@@ -384,22 +392,47 @@ if not ok then
 end
 
 local plotParts, plotLights = 0, 0
+local props = {}
+local plotCount = 0
 for _, plot in pairs(WorldService.plots) do
+	plotCount += 1
 	for _, descendant in ipairs(plot.model:GetDescendants()) do
 		if descendant:IsA("BasePart") then plotParts += 1 end
 		if descendant.ClassName == "PointLight" then plotLights += 1 end
+		local prop = descendant:GetAttribute("Prop")
+		if prop then props[prop] = true end
 	end
 end
+local propCount = 0
+for _ in pairs(props) do propCount += 1 end
 local worldParts = (__counts["Part"] or 0) + (__counts["SpawnLocation"] or 0)
 local lights = __counts["PointLight"] or 0
-print(string.format("parts: world=%d (limit 6000), plot parts=%d", worldParts, plotParts))
-print(string.format("point lights: %d (limit 30)", lights))
+local detailPerPlot = plotParts / math.max(1, plotCount)
+print(string.format("parts: world=%d (limit 6000), plot parts=%d (%d per plot, limit %d)", worldParts, plotParts, detailPerPlot, FactoryLook.PLOT_DETAIL_LIMIT))
+print(string.format("point lights: %d (limit %d)", lights, FactoryLook.LIGHT_LIMIT))
+print(string.format("clutter: %d pieces per plot (minimum %d)", propCount, FactoryLook.CLUTTER_MIN))
 if worldParts >= 6000 then
 	print("FAIL: the static world is over 6,000 parts")
 	failed = true
 end
-if lights >= 30 then
-	print("FAIL: more than 30 PointLights")
+if lights >= FactoryLook.LIGHT_LIMIT then
+	print("FAIL: more than " .. tostring(FactoryLook.LIGHT_LIMIT) .. " PointLights")
+	failed = true
+end
+if detailPerPlot > FactoryLook.PLOT_DETAIL_LIMIT then
+	print("FAIL: a plot has more detail parts than the budget")
+	failed = true
+end
+if propCount < FactoryLook.CLUTTER_MIN then
+	print("FAIL: fewer clutter pieces than the minimum")
+	failed = true
+end
+
+-- worst case: all six official plots full of dressed machines
+local worst = worldParts + machinePartsTotal * 6
+print(string.format("parts budget: world=%d + 20 machines=%d x6 = %d (limit 6000)", worldParts, machinePartsTotal, worst))
+if worst >= 6000 then
+	print("FAIL: a full six-plot factory would pass 6,000 parts")
 	failed = true
 end
 
@@ -519,6 +552,7 @@ print(failed and "RESULT: FAIL" or "RESULT: PASS")
         .replace("@WORLD@", world)
         .replace("@LAYOUT@", layout)
         .replace("@PROGRESSION@", progression)
+        .replace("@LOOK@", look)
     )
     # ------------------------------------------------------------------
     # Effects: pool cap, no Instance.new in a loop, 20 shop icons.
@@ -589,6 +623,57 @@ print(failed and "RESULT: FAIL" or "RESULT: PASS")
     else:
         print("shop icons: 20 distinct pixel icons (6x6 mosaic)")
 
+    # ------------------------------------------------------------------
+    # Look pass: real textured materials, clutter minimum, part budget.
+    print("== look ==")
+    materials = set(re.findall(r"Enum\.Material\.(\w+)", look))
+    required_materials = {"Brick", "Cobblestone", "WoodPlanks", "DiamondPlate", "CorrodedMetal", "Slate", "Concrete", "Metal"}
+    missing_materials = sorted(required_materials - materials)
+    if missing_materials:
+        print("FAIL: FactoryLook is missing materials:", ", ".join(missing_materials))
+        static_failed = True
+    else:
+        print("materials: OK (" + ", ".join(sorted(materials - {"Neon"})) + ")")
+    if "Enum.Material.SmoothPlastic" in look or "Enum.Material.SmoothPlastic" in read(
+        "src/ServerScriptService/Services/WorldService.luau"
+    ):
+        print("FAIL: flat SmoothPlastic is still used on a large surface")
+        static_failed = True
+    else:
+        print("flat plastic: OK (no SmoothPlastic in the look builders)")
+
+    clutter_match = re.search(r"FactoryLook\.CLUTTER_MIN\s*=\s*(\d+)", look)
+    limit_match = re.search(r"FactoryLook\.PLOT_DETAIL_LIMIT\s*=\s*(\d+)", look)
+    budget_match = re.search(r"FactoryLook\.WORLD_PART_LIMIT\s*=\s*(\d+)", look)
+    light_match = re.search(r"FactoryLook\.LIGHT_LIMIT\s*=\s*(\d+)", look)
+    if not (clutter_match and limit_match and budget_match and light_match):
+        print("FAIL: a look budget constant is missing from FactoryLook")
+        static_failed = True
+    else:
+        clutter_min = int(clutter_match.group(1))
+        detail_limit = int(limit_match.group(1))
+        world_limit = int(budget_match.group(1))
+        light_limit = int(light_match.group(1))
+        print(
+            "look budget: clutter %d (min 20), detail %d parts per plot, world %d parts, lights %d"
+            % (clutter_min, detail_limit, world_limit, light_limit)
+        )
+        if clutter_min < 20:
+            print("FAIL: the clutter minimum is under 20 pieces")
+            static_failed = True
+        if detail_limit > 250:
+            print("FAIL: the per plot detail budget is over 250 parts")
+            static_failed = True
+        if world_limit > 6000 or light_limit > 20:
+            print("FAIL: the world part or light budget is over the phone limit")
+            static_failed = True
+
+    if "[PFT Look]" not in look:
+        print("FAIL: the [PFT Look] boot line is missing")
+        static_failed = True
+    else:
+        print("look boot line: OK ([PFT Look] with parts, clutter and lights)")
+
     source = PRELUDE + body
     with open(OUT, "w", encoding="utf-8") as handle:
         handle.write(source)
@@ -604,7 +689,7 @@ print(failed and "RESULT: FAIL" or "RESULT: PASS")
         print("FAIL: runtime checks failed")
         return 1
     if static_failed:
-        print("FAIL: effects checks failed")
+        print("FAIL: effects / look checks failed")
         return 1
     return 0
 
